@@ -31,6 +31,10 @@
   .ovl:active{ background:#eef7f5; }
   #zoomIn{ top:8px; right:8px; }
   #zoomOut{ top:8px; right:48px; }
+  #panUp{ top:48px; right:28px; font-size:13px; }
+  #panLeft{ top:88px; right:48px; font-size:13px; }
+  #panDown{ top:88px; right:28px; font-size:13px; }
+  #panRight{ top:88px; right:8px; font-size:13px; }
   #fsBtn{ bottom:8px; right:8px; }
   #ed{
     position:absolute; width:68px; display:none; z-index:20;
@@ -79,7 +83,7 @@
 
 <div class="card">
   <div class="boardWrap">
-  <svg id="board" viewBox="0 0 1000 470" xmlns="http://www.w3.org/2000/svg">
+  <svg id="board" viewBox="0 0 2000 940" xmlns="http://www.w3.org/2000/svg">
     <g id="grid"></g>
     <g id="ink"></g>
     <g id="marks"></g>
@@ -88,6 +92,10 @@
   </svg>
     <button class="ovl" id="zoomIn" title="Zoom in">+</button>
     <button class="ovl" id="zoomOut" title="Zoom out">&minus;</button>
+    <button class="ovl" id="panUp" title="Move the view up">&#8593;</button>
+    <button class="ovl" id="panLeft" title="Move the view left">&larr;</button>
+    <button class="ovl" id="panDown" title="Move the view down">&darr;</button>
+    <button class="ovl" id="panRight" title="Move the view right">&rarr;</button>
     <button class="ovl" id="fsBtn" title="Full screen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
     <input id="ed" type="text" inputmode="decimal" autocomplete="off">
   </div>
@@ -98,7 +106,7 @@
 <script>
 'use strict';
 /* ================= constants & state ================= */
-const W = 1000, H = 470, CM = 40;
+const W = 2000, H = 940, CM = 40;    // 50 cm × 23.5 cm board — the original 1000×470 perspective, 4× the area
 const RL = { L: 440, HH: 28 };       // ruler half-length, half-height (local px)
 const PT_R = 160;                    // protractor radius
 const INK = '#334155';
@@ -115,9 +123,9 @@ const hintEl= document.getElementById('hint');
 const S = {
   tool: 'ruler',
   inkColor: INK,
-  ruler: { cx: 500, cy: 80, a: 0 },
-  prot:  { cx: 760, cy: 330, a: 0 },
-  comp:  { px: 240, py: 280, tx: 320, ty: 280 },
+  ruler: { cx: 1000, cy: 90, a: 0 },
+  prot:  { cx: 1650, cy: 520, a: 0 },
+  comp:  { px: 300, py: 600, tx: 460, ty: 600 },
   items: [],          // every record: strokes, length labels, angle marks
   ops: [],            // undo log: {t:'add'|'del', rec}
   vis: { ruler:true, protractor:true, compass:true },   // instrument visibility (eye buttons)
@@ -144,10 +152,21 @@ function toLocal(e){
            y: vb.y + (e.clientY - r.top) * vb.height / r.height };
 }
 let ZOOM = 1;
+function setView(x0, y0, vw, vh){
+  if (vw >= W) x0 = (W - vw) / 2; else x0 = clamp(x0, 0, W - vw);   // whole board centred when zoomed out
+  if (vh >= H) y0 = (H - vh) / 2; else y0 = clamp(y0, 0, H - vh);
+  svg.setAttribute('viewBox', x0 + ' ' + y0 + ' ' + vw + ' ' + vh);
+}
 function setZoom(z){
   ZOOM = clamp(z, 0.6, 3);
-  const vw = W / ZOOM, vh = H / ZOOM;            // smaller viewBox region = magnified view
-  svg.setAttribute('viewBox', ((W - vw) / 2) + ' ' + ((H - vh) / 2) + ' ' + vw + ' ' + vh);
+  const vb = svg.viewBox.baseVal;
+  const cx = vb.x + vb.width/2, cy = vb.y + vb.height/2;   // zoom keeps the viewed centre in place
+  const vw = W / ZOOM, vh = H / ZOOM;
+  setView(cx - vw/2, cy - vh/2, vw, vh);
+}
+function pan(dx, dy){
+  const vb = svg.viewBox.baseVal;
+  setView(vb.x + dx, vb.y + dy, vb.width, vb.height);
 }
 function loc2w(cx, cy, aRad, lx, ly){
   const c = Math.cos(aRad), s = Math.sin(aRad);
@@ -164,84 +183,89 @@ function pathD(pts){ return pts.map((p,i)=>(i? 'L':'M')+p[0].toFixed(1)+' '+p[1]
   let minor = '', major = '';
   for (let x = 0; x <= W; x += CM){ if (x % 200) minor += `M${x} 0V${H}`; else major += `M${x} 0V${H}`; }
   for (let y = 0; y <= H; y += CM){ if (y % 200) minor += `M0 ${y}H${W}`; else major += `M0 ${y}H${W}`; }
-  el('path', { d: minor, stroke:'#dce4ee', 'stroke-width':1, fill:'none' }, gGrid);
-  el('path', { d: major, stroke:'#c6d1de', 'stroke-width':1.3, fill:'none' }, gGrid);
-  el('rect', { x:1, y:1, width:W-2, height:H-2, rx:10, fill:'none', stroke:'#94a3b8', 'stroke-width':1.5 }, gGrid);
+  el('path', { d: minor, stroke:'#dce4ee', 'stroke-width':1.6, fill:'none' }, gGrid);
+  el('path', { d: major, stroke:'#c6d1de', 'stroke-width':2, fill:'none' }, gGrid);
+  el('rect', { x:1, y:1, width:W-2, height:H-2, rx:12, fill:'none', stroke:'#94a3b8', 'stroke-width':2.5 }, gGrid);
 })();
 
 /* ================= ruler ================= */
 const rulerG = el('g', { id:'rulerG' }, gInstr);
 let rulerRotH, protRotH;                     // rotate handles, shown only while their tool is armed
 (function buildRuler(){
-  el('rect', { x:-RL.L/2-4, y:-RL.HH-4, width:RL.L+8, height:2*RL.HH+8, rx:7,
-               fill:'rgba(255,255,255,0.62)', stroke:'#64748b', 'stroke-width':1.6 }, rulerG);
-  el('line', { x1:-RL.L/2, y1:-RL.HH, x2:RL.L/2, y2:-RL.HH, stroke:'#475569', 'stroke-width':1.4 }, rulerG);
-  el('line', { x1:-RL.L/2, y1: RL.HH, x2:RL.L/2, y2: RL.HH, stroke:'#475569', 'stroke-width':1.4 }, rulerG);
-  for (let mm = 0; mm <= RL.L/4; mm++){                    // every 2 px units = 1 mm  (4 px = 1 mm)
+  el('rect', { x:-RL.L/2-6, y:-RL.HH-6, width:RL.L+12, height:2*RL.HH+12, rx:10,
+               fill:'rgba(255,255,255,0.62)', stroke:'#64748b', 'stroke-width':2.6 }, rulerG);
+  el('line', { x1:-RL.L/2, y1:-RL.HH, x2:RL.L/2, y2:-RL.HH, stroke:'#475569', 'stroke-width':2.4 }, rulerG);
+  el('line', { x1:-RL.L/2, y1: RL.HH, x2:RL.L/2, y2: RL.HH, stroke:'#475569', 'stroke-width':2.4 }, rulerG);
+  for (let mm = 0; mm <= RL.L/4; mm++){                    // every 4 px units = 1 mm  (40 px = 1 cm)
     const x = -RL.L/2 + mm*4;
     const cm = mm % 10 === 0, half = mm % 5 === 0;
     const len = cm ? 11 : (half ? 7 : 3.6);
-    el('line', { x1:x, y1:-RL.HH, x2:x, y2:-RL.HH+len, stroke:'#475569', 'stroke-width': cm?1.3:0.9 }, rulerG);
-    el('line', { x1:x, y1: RL.HH, x2:x, y2: RL.HH-len, stroke:'#475569', 'stroke-width': cm?1.3:0.9 }, rulerG);
+    el('line', { x1:x, y1:-RL.HH, x2:x, y2:-RL.HH+len, stroke:'#475569', 'stroke-width': cm?2.2:1.5 }, rulerG);
+    el('line', { x1:x, y1: RL.HH, x2:x, y2: RL.HH-len, stroke:'#475569', 'stroke-width': cm?2.2:1.5 }, rulerG);
     if (cm){
-      const t = el('text', { x:x+3, y:-RL.HH+22, 'font-size':10, fill:'#334155',
-                             'text-anchor':'middle', 'font-weight':600 }, rulerG);
+      const last = mm === 110;                       // keep the final label inside the body
+      const t = el('text', { x:x+(last ? 8 : 5), y:-RL.HH+38, 'font-size':19, fill:'#334155',
+                             'text-anchor': last ? 'end' : 'middle', 'font-weight':600 }, rulerG);
       t.textContent = String(mm/10);
     }
   }
   rulerRotH = el('g', { id:'rulerRot' }, rulerG);
   const h = rulerRotH;
-  el('circle', { cx:RL.L/2+27, cy:0, r:11, fill:'#fff', stroke:'#64748b', 'stroke-width':1.8 }, h);
-  el('path', { d:`M ${RL.L/2+27} -5 A 5 5 0 1 1 ${RL.L/2+22} 1.5`, fill:'none', stroke:'#0e7c70', 'stroke-width':2 }, h);
-  el('path', { d:`M ${RL.L/2+20} 2 l 2.6 -3.4 l 3.6 2.2`, fill:'none', stroke:'#0e7c70', 'stroke-width':2, 'stroke-linecap':'round' }, h);
+  el('circle', { cx:RL.L/2+30, cy:0, r:19, fill:'#fff', stroke:'#64748b', 'stroke-width':3 }, h);
+  el('path', { d:`M ${RL.L/2+30} -9 A 9 9 0 1 1 ${RL.L/2+21} 2.5`, fill:'none', stroke:'#0e7c70', 'stroke-width':3.5 }, h);
+  el('path', { d:`M ${RL.L/2+19} 3.5 l 4.4 -5.8 l 6 3.8`, fill:'none', stroke:'#0e7c70', 'stroke-width':3.5, 'stroke-linecap':'round' }, h);
 })();
 
 /* ================= protractor ================= */
 const protG = el('g', { id:'protG' }, gInstr);
 (function buildProt(){
   el('path', { d:`M ${-PT_R} 0 A ${PT_R} ${PT_R} 0 0 1 ${PT_R} 0 Z`,   // sweep 1 = through the TOP (0,-PT_R)
-               fill:'rgba(147,197,253,0.16)', stroke:'#64748b', 'stroke-width':1.6 }, protG);
+               fill:'rgba(147,197,253,0.16)', stroke:'#64748b', 'stroke-width':2.6 }, protG);
   for (let d = 0; d <= 180; d++){
     const a = d*D2R, ca = Math.cos(a), sa = -Math.sin(a);
     const len = d%10===0 ? 11 : (d%5===0 ? 7.5 : 3.8);
     el('line', { x1:ca*PT_R, y1:sa*PT_R, x2:ca*(PT_R-len), y2:sa*(PT_R-len),
-                 stroke:'#334155', 'stroke-width': d%10===0?1.2:0.8 }, protG);
+                 stroke:'#334155', 'stroke-width': d%10===0?2:1.4 }, protG);
     if (d % 10 === 0){
       const onBase = (d === 0 || d === 180);       // keep 0/180 clear of the baseline stroke
-      const t = el('text', { x:ca*(PT_R-24), y:(onBase ? 15 : sa*(PT_R-24)+3), 'font-size':9.5, fill:'#1e293b',
-                             'text-anchor':'middle', 'font-weight':600 }, protG);
-      t.textContent = String(d);
-      const t2 = el('text', { x:ca*(PT_R-40), y:(onBase ? 29 : sa*(PT_R-40)+2.5), 'font-size':7.5, fill:'#94a3b8',
-                              'text-anchor':'middle' }, protG);
-      t2.textContent = String(180-d);
+      if (d % 20 === 0){                           // number every 20 degrees: no horizontal collisions
+        const t = el('text', { x:ca*(PT_R-30), y:(onBase ? 24 : sa*(PT_R-30)+6), 'font-size':17, fill:'#1e293b',
+                               'text-anchor':'middle', 'font-weight':600 }, protG);
+        t.textContent = String(d);
+      }
+      if (d % 30 === 0){                           // sparse reverse scale: no collision with the main numbers
+        const t2 = el('text', { x:ca*(PT_R-64), y:(onBase ? 48 : sa*(PT_R-64)+4), 'font-size':12, fill:'#94a3b8',
+                                'text-anchor':'middle' }, protG);
+        t2.textContent = String(180-d);
+      }
     }
   }
-  el('line', { x1:-PT_R, y1:0, x2:PT_R, y2:0, stroke:'#334155', 'stroke-width':2 }, protG);
-  el('circle', { cx:0, cy:0, r:2.6, fill:'#334155' }, protG);
-  el('path', { d:'M -9 0 H 9 M 0 -9 V 9', stroke:'#334155', 'stroke-width':1, fill:'none' }, protG);
+  el('line', { x1:-PT_R, y1:0, x2:PT_R, y2:0, stroke:'#334155', 'stroke-width':3.5 }, protG);
+  el('circle', { cx:0, cy:0, r:5, fill:'#334155' }, protG);
+  el('path', { d:'M -16 0 H 16 M 0 -16 V 16', stroke:'#334155', 'stroke-width':1.8, fill:'none' }, protG);
   protRotH = el('g', { id:'protRot' }, protG);
   const h = protRotH;
-  el('circle', { cx:0, cy:-(PT_R+20), r:11, fill:'#fff', stroke:'#64748b', 'stroke-width':1.8 }, h);
-  el('path', { d:`M -5 ${-(PT_R+20)} A 5 5 0 1 1 1.5 ${-(PT_R+15)}`, fill:'none', stroke:'#0e7c70', 'stroke-width':2 }, h);
-  el('path', { d:`M 2 ${-(PT_R+14)} l -3.4 -2.6 l 2.2 -3.6`, fill:'none', stroke:'#0e7c70', 'stroke-width':2, 'stroke-linecap':'round' }, h);
+  el('circle', { cx:0, cy:-(PT_R+30), r:19, fill:'#fff', stroke:'#64748b', 'stroke-width':3 }, h);
+  el('path', { d:`M -9 ${-(PT_R+30)} A 9 9 0 1 1 2.5 ${-(PT_R+21)}`, fill:'none', stroke:'#0e7c70', 'stroke-width':3.5 }, h);
+  el('path', { d:`M 3 ${-(PT_R+20)} l -5.8 -4.4 l 3.8 -6`, fill:'none', stroke:'#0e7c70', 'stroke-width':3.5, 'stroke-linecap':'round' }, h);
 })();
 
 /* ================= compass ================= */
 const compG = el('g', { id:'compG' }, gInstr);
-const cLegBrown = el('line', { stroke:'#b45309', 'stroke-width':5, 'stroke-linecap':'round' }, compG);  // anchor leg
-const cLegGray  = el('line', { stroke:'#475569', 'stroke-width':5, 'stroke-linecap':'round' }, compG);  // drawing (pencil) leg
-const cHinge   = el('circle', { r:6.5, fill:'#64748b', stroke:'#334155', 'stroke-width':1.5 }, compG);
+const cLegBrown = el('line', { stroke:'#b45309', 'stroke-width':9, 'stroke-linecap':'round' }, compG);  // anchor leg
+const cLegGray  = el('line', { stroke:'#475569', 'stroke-width':9, 'stroke-linecap':'round' }, compG);  // drawing (pencil) leg
+const cHinge   = el('circle', { r:11, fill:'#64748b', stroke:'#334155', 'stroke-width':2.5 }, compG);
 const cPenTip  = el('path', { fill:'#475569' }, compG);                       // pencil point on the grey leg
-const cAnchorH  = el('circle', { r:7.5, fill:'none', stroke:'#b45309', 'stroke-width':2.2 }, compG);
-const cAnchorDot= el('circle', { r:2, fill:'#b45309' }, compG);
-const cTraceH   = el('circle', { r:9.5, fill:'none', stroke:'#475569', 'stroke-width':2.4 }, compG);
-const cTraceDot = el('circle', { r:2.2, fill:'#475569' }, compG);
-const cRadLbl  = el('text', { 'font-size':11.5, fill:'#475569', 'font-weight':700, 'text-anchor':'middle',
-                              style:'paint-order:stroke; stroke:#ffffff; stroke-width:3px;' }, compG);
+const cAnchorH  = el('circle', { r:13, fill:'none', stroke:'#b45309', 'stroke-width':3.5 }, compG);
+const cAnchorDot= el('circle', { r:3.5, fill:'#b45309' }, compG);
+const cTraceH   = el('circle', { r:16, fill:'none', stroke:'#475569', 'stroke-width':4 }, compG);
+const cTraceDot = el('circle', { r:3.8, fill:'#475569' }, compG);
+const cRadLbl  = el('text', { 'font-size':22, fill:'#475569', 'font-weight':700, 'text-anchor':'middle',
+                              style:'paint-order:stroke; stroke:#ffffff; stroke-width:5px;' }, compG);
 
 /* ================= live preview ================= */
 const livePath = el('path', { fill:'none', 'stroke-linecap':'round', 'stroke-linejoin':'round', opacity:0.85 }, gLive);
-const dwellDot = el('circle', { id:'dwellDot', r:9, fill:'none', stroke:'#0e7c70', 'stroke-width':2.5,
+const dwellDot = el('circle', { id:'dwellDot', r:16, fill:'none', stroke:'#0e7c70', 'stroke-width':4,
                                 style:'display:none' }, gLive);   // hold-to-straighten timing pulse
 function pulseDwell(p){
   dwellDot.style.display = '';
@@ -258,6 +282,18 @@ function hingePos(c){                          // the vertex the compass is held
   if (r > 1e-6){ nx = -dy/r; ny = dx/r; if (ny > 0){ nx = -nx; ny = -ny; } }
   const h = Math.max(r*0.9, 30);
   return { x:(c.px+c.tx)/2 + nx*h, y:(c.py+c.ty)/2 + ny*h };
+}
+function instrumentHit(o, isRuler, p){          // grab point on the ruler/protractor: rotate handle or body
+  const a = o.a*D2R;
+  const hx = isRuler ? RL.L/2+30 : 0, hy = isRuler ? 0 : -(PT_R+30);
+  const hw = loc2w(o.cx, o.cy, a, hx, hy);
+  if (hyp(p.x-hw.x, p.y-hw.y) < 18) return { mode:'rot', M:{ o } };
+  const l = w2loc(o.cx, o.cy, a, p.x, p.y);
+  const inside = isRuler
+    ? (Math.abs(l.lx) <= RL.L/2 && Math.abs(l.ly) <= RL.HH+6)
+    : ((Math.abs(l.lx) <= PT_R && l.ly <= 10 && l.ly >= -PT_R-4) && (l.ly >= -6 || hyp(l.lx, l.ly) <= PT_R));
+  if (inside) return { mode:'drag', M:{ dx:p.x-o.cx, dy:p.y-o.cy, o } };
+  return null;
 }
 function render(){
   rulerG.style.display = S.vis.ruler ? '' : 'none';
@@ -281,25 +317,26 @@ function render(){
   cHinge.setAttribute('cx',Hx); cHinge.setAttribute('cy',Hy);
   const va = Math.atan2(c.ty-Hy, c.tx-Hx);              // pencil point on the grey drawing leg
   const tf = [[c.tx, c.ty],
-              [c.tx+12*Math.cos(va+2.5), c.ty+12*Math.sin(va+2.5)],
-              [c.tx+12*Math.cos(va-2.5), c.ty+12*Math.sin(va-2.5)]];
+              [c.tx+20*Math.cos(va+2.5), c.ty+20*Math.sin(va+2.5)],
+              [c.tx+20*Math.cos(va-2.5), c.ty+20*Math.sin(va-2.5)]];
   cPenTip.setAttribute('d', pathD(tf)+'Z');
   cAnchorH.setAttribute('cx',c.px); cAnchorH.setAttribute('cy',c.py);
   cAnchorDot.setAttribute('cx',c.px); cAnchorDot.setAttribute('cy',c.py);
   cTraceH.setAttribute('cx',c.tx); cTraceH.setAttribute('cy',c.ty);
   cTraceDot.setAttribute('cx',c.tx); cTraceDot.setAttribute('cy',c.ty);
   const ou = r>1e-6 ? [dx/r, dy/r] : [1,0];
-  cRadLbl.setAttribute('x', c.tx+ou[0]*42); cRadLbl.setAttribute('y', c.ty+ou[1]*42+4);
+  cRadLbl.setAttribute('x', c.tx+ou[0]*78); cRadLbl.setAttribute('y', c.ty+ou[1]*78+8);
   cRadLbl.textContent = `r = ${(r/CM).toFixed(2)} cm`;
 
   document.querySelectorAll('button[data-tool]').forEach(b => {
     b.classList.toggle('armed', b.dataset.tool === S.tool);
     if (S.vis[b.dataset.tool] !== undefined) b.classList.toggle('off', !S.vis[b.dataset.tool]);
   });
+  svg.style.cursor = (S.tool === 'hand') ? 'grab' : 'crosshair';
 }
 
 /* ================= hints ================= */
-const toolName = { ruler:'Ruler', protractor:'Protractor', compass:'Compass', pencil:'Pencil', len:'Length label', ang:'Angle mark' };
+const toolName = { ruler:'Ruler', protractor:'Protractor', compass:'Compass', pencil:'Pencil', hand:'Hand', len:'Length label', ang:'Angle mark' };
 function setHint(msg, warn){
   hintEl.textContent = msg;
   hintEl.classList.toggle('warn', !!warn);
@@ -308,10 +345,11 @@ function toolHint(){
   const t = S.tool;
   if (t === 'ruler')      return 'RULER — drag the body to move it, turn the round handle to rotate. Draw along either edge with the Pencil.';
   if (t === 'protractor') return 'PROTRACTOR — drag it so the centre sits on the vertex, rotate with the round handle. With the Pencil, start a stroke on the centre to mark a ray.';
+  if (t === 'hand')       return 'HAND — drag the board to move the view, or grab the ruler, protractor or compass and carry them where you need them (the compass rings open its radius too).';
   if (t === 'compass')    return 'COMPASS — drag the BROWN foot to place it. Pull the GREY foot to open it (double-tap the r = … cm label to type the radius). Then HOLD the compass by its VERTEX and swing it around the brown foot: only that draws.';
   if (t === 'pencil')     return 'PENCIL — draw freehand; HOLD still for a second at the end (or start ON the ruler) to snap the line straight; start on the protractor centre to mark a ray.';
   if (t === 'len')        return 'LENGTH — tap a line to label how long it is. Double-tap the number to type a new length: the line stretches to match. Tap the same line to remove its label.';
-  if (t === 'ang')        return 'ANGLE — tap where two of your lines meet to mark the angle between them with its size. Tap the same corner again to remove the mark.';
+  if (t === 'ang')        return 'ANGLE — tap where two of your lines meet to mark the angle with its size (a right angle gets the square mark). Double-tap the number to type a size; tap the same corner to remove the mark.';
   return `${toolName[t] || 'Pen'} — draw freehand in this colour; HOLD still for a second at the end (or start ON the ruler) to snap the line straight, or start on the protractor centre to mark a ray.`;
 }
 
@@ -328,7 +366,7 @@ function pushRec(rec, attrs, layer, tag){
 function commit(kind, pts){
   if (pts.length < 2) return null;
   if ((kind === 'ruled' || kind === 'ray') && hyp(pts[1][0]-pts[0][0], pts[1][1]-pts[0][1]) < 2) return null;
-  const width = (S.tool === 'pencil') ? 1.8 : (PENS[S.tool] ? 3.6 : 2.2);
+  const width = (S.tool === 'pencil') ? 3.5 : (PENS[S.tool] ? 7 : 4);
   return pushRec({ kind, color:S.inkColor, width, pts },
     { d:pathD(pts), fill:'none', stroke:S.inkColor, 'stroke-width':width,
       'stroke-linecap':'round', 'stroke-linejoin':'round' }, gInk);
@@ -355,18 +393,15 @@ function undo(){
       L.pts = op.before.lpts;
       L.text = op.before.ltext;
       L.el.setAttribute('x', L.pts[0][0]);
-      L.el.setAttribute('y', L.pts[0][1] + 4);
+      L.el.setAttribute('y', L.pts[0][1] + 8);
       L.el.textContent = L.text;
     }
     if (op.before.angRec){
       const m = op.before.angRec, V = m.at;
       m.span = op.before.aspan; m.from = op.before.afrom; m.lp = op.before.alp;
-      const pts = []; const n = Math.max(2, Math.ceil(m.span / (Math.PI/24)));
-      for (let k = 0; k <= n; k++){ const a = m.from + m.span*k/n;
-        pts.push([V[0] + 26*Math.cos(a), V[1] + 26*Math.sin(a)]); }
-      m.el.querySelector('path').setAttribute('d', pathD(pts));
+      m.el.querySelector('path').setAttribute('d', pathD(angleGlyphPts(V, m.from, m.span)));
       const bis = m.from + m.span/2;
-      m.lp = [V[0] + 44*Math.cos(bis), V[1] + 44*Math.sin(bis) + 4];
+      m.lp = [V[0] + 66*Math.cos(bis), V[1] + 66*Math.sin(bis) + 8];
       const tt = m.el.querySelector('text');
       tt.setAttribute('x', m.lp[0]); tt.setAttribute('y', m.lp[1]);
       tt.textContent = fmt(m.span*R2D) + '°';
@@ -432,11 +467,25 @@ function lenTap(p){
   const nn = hyp(nx, ny) || 1; nx /= nn; ny /= nn;
   if (ny > 0){ nx = -nx; ny = -ny; }         // prefer the label above the line
   const text = `${fmt(L)} cm`;
-  const rec = { kind:'lenLbl', color:best.rec.color, strokeId:best.rec, text, pts:[[mx+nx*16, my+ny*16]] };
-  const t = pushRec(rec, { x:mx+nx*16, y:my+ny*16+4, 'font-size':12.5, 'font-weight':700,
+  const rec = { kind:'lenLbl', color:best.rec.color, strokeId:best.rec, text, pts:[[mx+nx*30, my+ny*30]] };
+  const t = pushRec(rec, { x:mx+nx*30, y:my+ny*30+8, 'font-size':24, 'font-weight':700,
     'text-anchor':'middle', fill:rec.color, style:'paint-order:stroke; stroke:#ffffff; stroke-width:3.5px;' }, gMarks, 'text');
   t.el.textContent = text;
   setHint(`Length labelled: ${text}. Tap the same line again to remove the label.`);
+}
+function angleGlyphPts(V, from, span){         // arc for general angles, square for EXACTLY 90 degrees
+  if (Math.abs(span - Math.PI/2) < 1e-9){      // exactly 90 — no tolerance: 90.1 or 91 get an arc
+    const ua = [Math.cos(from), Math.sin(from)], ub = [Math.cos(from+span), Math.sin(from+span)], d = 34;
+    return [[V[0]+ua[0]*d, V[1]+ua[1]*d],
+            [V[0]+(ua[0]+ub[0])*d, V[1]+(ua[1]+ub[1])*d],
+            [V[0]+ub[0]*d, V[1]+ub[1]*d]];
+  }
+  const pts = []; const n = Math.max(2, Math.ceil(span / (Math.PI/24)));
+  for (let k = 0; k <= n; k++){
+    const a = from + span*k/n;
+    pts.push([V[0] + 40*Math.cos(a), V[1] + 40*Math.sin(a)]);
+  }
+  return pts;
 }
 function angTap(p){
   const segs = [];
@@ -477,23 +526,20 @@ function angTap(p){
     }
   }
   if (lo === null){ lo = rays[rays.length-1].a; hi = rays[0].a + 2*Math.PI; loOwn = rays[rays.length-1].own; hiOwn = rays[0].own; }
-  const span = hi - lo;
-  const pts = [];
-  const n = Math.max(2, Math.ceil(span / (Math.PI/24)));
-  for (let k = 0; k <= n; k++){
-    const a = lo + span*k/n;
-    pts.push([best.V.x + 26*Math.cos(a), best.V.y + 26*Math.sin(a)]);
-  }
+  let span = hi - lo;
+  const nearDeg = Math.round(span*R2D);
+  if (Math.abs(span*R2D - nearDeg) < 0.35) span = nearDeg*D2R;   // drawn corners snap to the nearest degree
+  const pts = angleGlyphPts([best.V.x, best.V.y], lo, span);
   const bis = lo + span/2;
   const text = fmt(span*R2D) + '°';
   const lateOwn = S.items.indexOf(best.A.rec) > S.items.indexOf(best.B.rec) ? best.A.rec : best.B.rec;
   const rec = { kind:'angMark', color:'#d97706', a:[best.A.rec, best.B.rec], at:[best.V.x, best.V.y],
                 span, from: lo, hiOwn, rotOwn: lateOwn, rotIsHi: hiOwn === lateOwn,
-                lp: [best.V.x + 44*Math.cos(bis), best.V.y + 44*Math.sin(bis) + 4] };
+                lp: [best.V.x + 66*Math.cos(bis), best.V.y + 66*Math.sin(bis) + 8] };
   const g = pushRec(rec, {}, gMarks, 'g');
-  el('path', { d:pathD(pts), fill:'none', stroke:rec.color, 'stroke-width':2 }, g.el);
-  const tt2 = el('text', { x:best.V.x + 44*Math.cos(bis), y:best.V.y + 44*Math.sin(bis) + 4,
-    'font-size':12, 'font-weight':700, 'text-anchor':'middle',
+  el('path', { d:pathD(pts), fill:'none', stroke:rec.color, 'stroke-width':3.5 }, g.el);
+  const tt2 = el('text', { x:best.V.x + 66*Math.cos(bis), y:best.V.y + 66*Math.sin(bis) + 8,
+    'font-size':24, 'font-weight':700, 'text-anchor':'middle',
     fill:rec.color, style:'paint-order:stroke; stroke:#ffffff; stroke-width:3.5px;' }, g.el);
   tt2.textContent = text;
   setHint(`Angle marked: ${text}. Double-tap the number to type a size; tap the same corner to remove the mark.`);
@@ -502,13 +548,13 @@ function angTap(p){
 /* ================= editing the numbers in place ================= */
 function labelHit(p){
   for (const rec of S.items){
-    if (rec.kind === 'lenLbl' && hyp(p.x-rec.pts[0][0], p.y-rec.pts[0][1]) < 16)
+    if (rec.kind === 'lenLbl' && hyp(p.x-rec.pts[0][0], p.y-rec.pts[0][1]) < 28)
       return { kind:'len', rec };
-    if (rec.kind === 'angMark' && rec.lp && hyp(p.x-rec.lp[0], p.y-rec.lp[1]) < 16)
+    if (rec.kind === 'angMark' && rec.lp && hyp(p.x-rec.lp[0], p.y-rec.lp[1]) < 28)
       return { kind:'ang', rec };
   }
   if (S.tool === 'compass' && S.vis.compass){
-    if (hyp(p.x - +cRadLbl.getAttribute('x'), p.y - +cRadLbl.getAttribute('y')) < 18)
+    if (hyp(p.x - +cRadLbl.getAttribute('x'), p.y - +cRadLbl.getAttribute('y')) < 30)
       return { kind:'radius' };
   }
   return null;
@@ -544,7 +590,7 @@ function commitEd(){
   if (isNaN(v) || v <= 0) return;
   if (ctx.kind === 'radius'){
     const c = S.comp, r0 = hyp(c.tx-c.px, c.ty-c.py);
-    const rc = clamp(v*CM, 20, 300);
+    const rc = clamp(v*CM, 20, 480);
     if (r0 > 1e-6){ c.tx = c.px + (c.tx-c.px)/r0*rc; c.ty = c.py + (c.ty-c.py)/r0*rc; }
     else { c.tx = c.px + rc; }
     setHint('Compass opened to ' + (rc/CM).toFixed(2) + ' cm — hold the vertex and swing to draw.');
@@ -564,8 +610,8 @@ function commitEd(){
     let nx = -ddy, ny = ddx; const nn = hyp(nx, ny) || 1; nx /= nn; ny /= nn;
     if (ny > 0){ nx = -nx; ny = -ny; }
     lbl.text = fmt(L/CM) + ' cm';
-    lbl.pts = [[mx+nx*16, my+ny*16]];
-    lbl.el.setAttribute('x', mx+nx*16); lbl.el.setAttribute('y', my+ny*16+4);
+    lbl.pts = [[mx+nx*30, my+ny*30]];
+    lbl.el.setAttribute('x', mx+nx*30); lbl.el.setAttribute('y', my+ny*30+8);
     lbl.el.textContent = lbl.text;
     S.ops.push({ t:'edit', rec:st, before });
     setHint('Line stretched to ' + lbl.text + ' — double-tap the number again any time.');
@@ -585,12 +631,9 @@ function commitEd(){
     st.el.setAttribute('d', pathD(st.pts));
     if (!m.rotIsHi) m.from = m.from + dth;           // the sector's lower ray moves with its line
     m.span = target;
-    const pts = []; const n = Math.max(2, Math.ceil(target / (Math.PI/24)));
-    for (let k = 0; k <= n; k++){ const a = m.from + target*k/n;
-      pts.push([V[0] + 26*Math.cos(a), V[1] + 26*Math.sin(a)]); }
-    m.el.querySelector('path').setAttribute('d', pathD(pts));
+    m.el.querySelector('path').setAttribute('d', pathD(angleGlyphPts(V, m.from, target)));
     const bis = m.from + target/2;
-    m.lp = [V[0] + 44*Math.cos(bis), V[1] + 44*Math.sin(bis) + 4];
+    m.lp = [V[0] + 66*Math.cos(bis), V[1] + 66*Math.sin(bis) + 8];
     const tt = m.el.querySelector('text');
     tt.setAttribute('x', m.lp[0]); tt.setAttribute('y', m.lp[1]);
     tt.textContent = fmt(target*R2D) + '°';
@@ -612,8 +655,8 @@ function warn(msg){ setHint(msg, true); }
 
 let lastLabelTap = null, editCtx = null;
 
-function down(p){
-  const hit = labelHit(p);
+function down(p, e){
+  const hit = (S.tool === 'hand') ? null : labelHit(p);   // the hand pans past labels, never edits them
   if (hit){                                          // double-tap a number to edit it in place
     const now = performance.now();
     const key = hit.kind + (hit.rec ? S.items.indexOf(hit.rec) : 'r');
@@ -632,15 +675,8 @@ function down(p){
 
   if (t === 'ruler' || t === 'protractor'){
     if (!S.vis[t]){ warn('The ' + toolName[t].toLowerCase() + ' is hidden — tap the ' + toolName[t] + ' button to show it first.'); return; }
-    const o = t === 'ruler' ? S.ruler : S.prot, a = o.a*D2R;
-    const hx = t === 'ruler' ? RL.L/2+27 : 0, hy = t === 'ruler' ? 0 : -(PT_R+20);
-    const hw = loc2w(o.cx, o.cy, a, hx, hy);
-    if (hyp(p.x-hw.x, p.y-hw.y) < 18){ mode = 'rot'; M = { o }; return; }
-    const l = w2loc(o.cx, o.cy, a, p.x, p.y);
-    const inside = t === 'ruler'
-      ? (Math.abs(l.lx) <= RL.L/2 && Math.abs(l.ly) <= RL.HH+6)
-      : ((Math.abs(l.lx) <= PT_R && l.ly <= 10 && l.ly >= -PT_R-4) && (l.ly >= -6 || hyp(l.lx, l.ly) <= PT_R));
-    if (inside){ mode = 'drag'; M = { dx:p.x-o.cx, dy:p.y-o.cy, o }; return; }
+    const h = instrumentHit(t === 'ruler' ? S.ruler : S.prot, t === 'ruler', p);
+    if (h){ mode = h.mode; M = h.M; return; }
     warn('Drag the ' + toolName[t].toLowerCase() + ' itself to move it — switch to the Pencil or a Pen to draw.');
     return;
   }
@@ -648,10 +684,10 @@ function down(p){
   if (t === 'compass'){
     if (!S.vis.compass){ warn('The compass is hidden — tap the Compass button to show it first.'); return; }
     const c = S.comp;
-    if (hyp(p.x-c.px, p.y-c.py) < 14){ mode = 'dragC'; M = { dx:p.x-c.px, dy:p.y-c.py }; return; }   // brown foot relocates the compass
-    if (hyp(p.x-c.tx, p.y-c.ty) < 12){ mode = 'tipC'; M = { tx0:c.tx, ty0:c.ty }; return; }          // grey foot opens/closes the radius
+    if (hyp(p.x-c.px, p.y-c.py) < 22){ mode = 'dragC'; M = { dx:p.x-c.px, dy:p.y-c.py }; return; }   // brown foot relocates the compass
+    if (hyp(p.x-c.tx, p.y-c.ty) < 18){ mode = 'tipC'; M = { tx0:c.tx, ty0:c.ty }; return; }          // grey foot opens/closes the radius
     const hp = hingePos(c);
-    if (hyp(p.x-hp.x, p.y-hp.y) < 20){               // the compass draws ONLY when held from its vertex
+    if (hyp(p.x-hp.x, p.y-hp.y) < 32){               // the compass draws ONLY when held from its vertex
       const r0 = hyp(c.tx-c.px, c.ty-c.py);
       if (r0 < 16){ warn('Open the compass a little first — pull the grey foot away from the brown one.'); return; }
       mode = 'sweep';
@@ -661,6 +697,36 @@ function down(p){
       return;
     }
     warn('Hold the compass by its VERTEX (the top joint) and swing it around the brown foot to draw.');
+    return;
+  }
+
+  if (t === 'hand'){
+    /* with the hand you can carry the instruments too — grab wherever they are */
+    if (S.vis.ruler){
+      const h = instrumentHit(S.ruler, true, p);
+      if (h){ mode = h.mode; M = h.M; svg.style.cursor = 'grabbing'; return; }
+    }
+    if (S.vis.protractor){
+      const h = instrumentHit(S.prot, false, p);
+      if (h){ mode = h.mode; M = h.M; svg.style.cursor = 'grabbing'; return; }
+    }
+    if (S.vis.compass){
+      const c = S.comp;
+      if (hyp(p.x-c.px, p.y-c.py) < 22){ mode = 'dragC'; M = { dx:p.x-c.px, dy:p.y-c.py }; svg.style.cursor = 'grabbing'; return; }
+      if (hyp(p.x-c.tx, p.y-c.ty) < 18){ mode = 'tipC'; M = { tx0:c.tx, ty0:c.ty }; svg.style.cursor = 'grabbing'; return; }
+      const hp = hingePos(c);
+      if (hyp(p.x-hp.x, p.y-hp.y) < 32 ||
+          distSeg(p, [hp.x, hp.y], [c.px, c.py]) < 12 ||
+          distSeg(p, [hp.x, hp.y], [c.tx, c.ty]) < 12){
+        mode = 'dragC'; M = { dx:p.x-c.px, dy:p.y-c.py };   // lift the whole compass and carry it
+        svg.style.cursor = 'grabbing';
+        return;
+      }
+    }
+    const vb = svg.viewBox.baseVal, r = svg.getBoundingClientRect();
+    mode = 'panM';                                     // nothing grabbed: hold the board and drag it
+    M = { cx: e.clientX, cy: e.clientY, vx0: vb.x, vy0: vb.y, k: r.width / vb.width };
+    svg.style.cursor = 'grabbing';
     return;
   }
 
@@ -701,20 +767,25 @@ function sweepStep(c, p){                            // one rigid turn about the
     c.tx = nt[0]; c.ty = nt[1];                      // legs and vertex swing with the hand
     livePath.setAttribute('d', pathD(M.pts));
     livePath.setAttribute('stroke', S.inkColor);
-    livePath.setAttribute('stroke-width', 2.2);
+    livePath.setAttribute('stroke-width', 4);
   }
 }
 
-function move(p){
+function move(p, e){
+  if (mode === 'panM'){
+    const vb = svg.viewBox.baseVal;
+    setView(M.vx0 - (e.clientX - M.cx)*M.k, M.vy0 - (e.clientY - M.cy)*M.k, vb.width, vb.height);
+    return;
+  }
   if (mode === 'drag'){
     const o = M.o;
-    o.cx = clamp(p.x-M.dx, 60, 940);
-    o.cy = clamp(p.y-M.dy, 36, 434);
+    o.cx = clamp(p.x-M.dx, 60, W-60);
+    o.cy = clamp(p.y-M.dy, 36, H-36);
   } else if (mode === 'rot'){
     M.o.a = Math.atan2(p.y-M.o.cy, p.x-M.o.cx)*R2D + (M.o === S.prot ? 90 : 0);
   } else if (mode === 'dragC'){
     const c = S.comp;
-    const nx = clamp(p.x-M.dx, 20, 980), ny = clamp(p.y-M.dy, 20, 450);
+    const nx = clamp(p.x-M.dx, 20, W-20), ny = clamp(p.y-M.dy, 20, H-20);
     c.tx += nx-c.px; c.ty += ny-c.py;
     c.px = nx; c.py = ny;
   } else if (mode === 'sweep'){
@@ -724,7 +795,7 @@ function move(p){
     const c = S.comp;                                // the grey foot only opens/closes the compass
     let dx = p.x-c.px, dy = p.y-c.py, r = hyp(dx, dy);
     if (r < 1e-6){ dx = 1; dy = 0; r = 1; }
-    const rc = clamp(r, 20, 300);
+    const rc = clamp(r, 20, 480);
     c.tx = c.px + dx/r*rc; c.ty = c.py + dy/r*rc;
     return;
   } else if (mode === 'ruled'){
@@ -733,19 +804,19 @@ function move(p){
     M.pts[1] = [w.x, w.y];
     livePath.setAttribute('d', pathD(M.pts));
     livePath.setAttribute('stroke', S.inkColor);
-    livePath.setAttribute('stroke-width', (S.tool === 'pencil') ? 1.8 : 3.6);
+    livePath.setAttribute('stroke-width', (S.tool === 'pencil') ? 3.5 : 7);
     return;
   } else if (mode === 'ray'){
     const pr = S.prot;
     const dx = p.x-pr.cx, dy = p.y-pr.cy, len = hyp(dx, dy);
     if (len >= 10){
       let t = 1;                                   // fraction of the pointer vector, clamped to the canvas
-      if (dx > 0) t = Math.min(t, (996-pr.cx)/dx); else if (dx < 0) t = Math.min(t, (4-pr.cx)/dx);
-      if (dy > 0) t = Math.min(t, (466-pr.cy)/dy); else if (dy < 0) t = Math.min(t, (4-pr.cy)/dy);
+      if (dx > 0) t = Math.min(t, (W-4-pr.cx)/dx); else if (dx < 0) t = Math.min(t, (4-pr.cx)/dx);
+      if (dy > 0) t = Math.min(t, (H-4-pr.cy)/dy); else if (dy < 0) t = Math.min(t, (4-pr.cy)/dy);
       M.pts[1] = [pr.cx + dx*t, pr.cy + dy*t];
       livePath.setAttribute('d', pathD(M.pts));
       livePath.setAttribute('stroke', S.inkColor);
-      livePath.setAttribute('stroke-width', (S.tool === 'pencil') ? 1.8 : 3.6);
+      livePath.setAttribute('stroke-width', (S.tool === 'pencil') ? 3.5 : 7);
     }
     return;
   } else if (mode === 'free'){
@@ -759,7 +830,7 @@ function move(p){
       M.pts.push([p.x, p.y]);
       livePath.setAttribute('d', pathD(M.pts));
       livePath.setAttribute('stroke', S.inkColor);
-      livePath.setAttribute('stroke-width', (S.tool === 'pencil') ? 1.8 : 3.6);
+      livePath.setAttribute('stroke-width', (S.tool === 'pencil') ? 3.5 : 7);
       pulseDwell(p);
       clearTimeout(M.dwellTimer);
       M.dwellTimer = setTimeout(() => {          // hold ~1 s at the end -> snap the stroke straight
@@ -776,11 +847,13 @@ function move(p){
   render();
 }
 
-function up(p){
+function up(p, e){
   if (!mode) return;
   if (M && M.dwellTimer) clearTimeout(M.dwellTimer);
   dwellDot.style.display = 'none';
-  if (p && (mode === 'free' || mode === 'ruled' || mode === 'ray' || mode === 'sweep' || mode === 'tipC')) move(p);
+  if (mode === 'panM') svg.style.cursor = 'grab';      // restore the hand cursor after a drag
+  if (p && (mode === 'free' || mode === 'ruled' || mode === 'ray' || mode === 'sweep' ||
+            mode === 'tipC' || mode === 'drag' || mode === 'dragC' || mode === 'rot')) move(p);
   if (mode === 'free' || mode === 'ruled' || mode === 'ray'){
     commit(mode, M.pts);
   } else if (mode === 'sweep'){
@@ -797,10 +870,10 @@ function up(p){
   render();
 }
 
-svg.addEventListener('pointerdown', e => { e.preventDefault(); down(toLocal(e)); });
+svg.addEventListener('pointerdown', e => { e.preventDefault(); down(toLocal(e), e); });
 svg.addEventListener('contextmenu', e => e.preventDefault());   // long-press must not open a menu
-window.addEventListener('pointermove', e => { if (mode) move(toLocal(e)); });
-window.addEventListener('pointerup',   e => { if (mode) up(toLocal(e)); });
+window.addEventListener('pointermove', e => { if (mode) move(toLocal(e), e); });
+window.addEventListener('pointerup',   e => { if (mode) up(toLocal(e), e); });
 window.addEventListener('pointercancel', () => { if (mode) up(null); });
 
 /* ================= toolbar ================= */
@@ -810,6 +883,7 @@ const ICONS = {
   compass: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="4" r="1.6"/><path d="M12 5.5 7.5 20M12 5.5 16.5 20"/><path d="M7 15a9 9 0 0 0 10 0"/></svg>`,
   pencil: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 20l1.2-4.2L16.4 4.6l3 3L8.2 18.8 4 20Z"/><path d="M14.5 6.5l3 3"/></svg>`,
   pen: c => `<svg viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="1.8"><path d="M12 3l4 4-8.5 8.5L3 17l1.5-4.5L13 4z" transform="translate(2 1)"/><circle cx="9.5" cy="12.5" r="1.1" fill="${c}" stroke="none"/></svg>`,
+  hand: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 2v20M2 12h20"/><path d="M12 2l-3 3M12 2l3 3M12 22l-3-3M12 22l3-3M2 12l3-3M2 12l3 3M22 12l-3-3M22 12l-3 3"/></svg>`,
   len: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 12h18M3 12l3.5-3M3 12l3.5 3M21 12l-3.5-3M21 12l-3.5 3"/><path d="M9.5 8.5h5M9.5 15.5h5" opacity=".45"/></svg>`,
   ang: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 20h16M4 20A16 16 0 0 1 20 4"/><path d="M11.5 20A8.5 8.5 0 0 1 16 12.6" opacity=".6"/></svg>`,
   undo: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M8 6 3.5 10.5 8 15"/><path d="M3.5 10.5H14a5.5 5.5 0 0 1 0 11h-3"/></svg>`,
@@ -834,6 +908,7 @@ addTool('pencil',     ICONS.pencil, 'Pencil');
 addSep();
 for (const k of Object.keys(PENS)) addTool(k, ICONS.pen(PENS[k]), PEN_NAMES[k]);
 addSep();
+addTool('hand', ICONS.hand, 'Hand');
 addTool('len', ICONS.len, 'Length');
 addTool('ang', ICONS.ang, 'Angle');
 addSep();
@@ -881,15 +956,20 @@ function selectTool(key, prev){
 const cardEl = document.querySelector('.card');
 const headerEl = document.querySelector('header');
 function fit(){
-  for (let pass = 0; pass < 2; pass++){        // second pass settles the compact-button toggle
-    let w = 1040;
+  for (let pass = 0; pass < 3; pass++){        // extra passes settle the compact-button toggle
     const isFs = document.fullscreenElement === cardEl || document.body.classList.contains('fsMax');
     if (isFs){
       cardEl.style.maxWidth = '';                // maximised: the card fills the viewport, CSS governs
     } else {
-      for (let i = 0; i < 3; i++){               // chrome (wrapping) depends on width -> iterate to settle
-        const chrome = 81 + headerEl.offsetHeight + hintEl.offsetHeight + controls.offsetHeight;
-        w = Math.max(280, Math.min(1040, Math.floor((window.innerHeight - chrome - 6) * 2.128)));
+      cardEl.style.maxWidth = Math.min(1040, window.innerWidth - 24) + 'px';   // generous: measure chrome here
+      let w = 1040;
+      for (let i = 0; i < 4; i++){             // correct with the REAL overflow until the width settles
+        const svgH = svg.getBoundingClientRect().height;
+        const chrome = document.documentElement.scrollHeight - svgH;
+        const need = Math.floor((window.innerHeight - chrome - 6) * (W/H));
+        const nw = Math.max(240, Math.min(1040, need));
+        if (nw === Math.round(parseFloat(cardEl.style.maxWidth))) break;
+        w = nw;
         cardEl.style.maxWidth = w + 'px';
       }
     }
@@ -900,9 +980,22 @@ function fit(){
 }
 window.addEventListener('resize', fit);
 
-/* ================= zoom & full screen ================= */
+/* ================= zoom, pan & full screen ================= */
 document.getElementById('zoomIn').addEventListener('click', () => setZoom(ZOOM * 1.3));
 document.getElementById('zoomOut').addEventListener('click', () => setZoom(ZOOM / 1.3));
+const PANSTEP = 0.22;                                          // fraction of the visible view per tap
+document.getElementById('panUp').addEventListener('click', () => { const vb = svg.viewBox.baseVal; pan(0, -vb.height*PANSTEP); });
+document.getElementById('panDown').addEventListener('click', () => { const vb = svg.viewBox.baseVal; pan(0, vb.height*PANSTEP); });
+document.getElementById('panLeft').addEventListener('click', () => { const vb = svg.viewBox.baseVal; pan(-vb.width*PANSTEP, 0); });
+document.getElementById('panRight').addEventListener('click', () => { const vb = svg.viewBox.baseVal; pan(vb.width*PANSTEP, 0); });
+window.addEventListener('keydown', e => {                      // arrow keys pan too (desktop)
+  if (e.target && e.target.tagName === 'INPUT') return;        // not while typing in an editor
+  const vb = svg.viewBox.baseVal, sx = vb.width * PANSTEP, sy = vb.height * PANSTEP;
+  if (e.key === 'ArrowLeft'){ pan(-sx, 0); e.preventDefault(); }
+  else if (e.key === 'ArrowRight'){ pan(sx, 0); e.preventDefault(); }
+  else if (e.key === 'ArrowUp'){ pan(0, -sy); e.preventDefault(); }
+  else if (e.key === 'ArrowDown'){ pan(0, sy); e.preventDefault(); }
+});
 const fsBtn = document.getElementById('fsBtn');
 fsBtn.addEventListener('click', () => {
   const isFs = () => document.fullscreenElement === cardEl || document.body.classList.contains('fsMax');
