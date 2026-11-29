@@ -1,0 +1,936 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Geometric Drawing Tool</title>
+<style>
+  :root{ --ink:#334155; --teal:#0e7c70; --line:#cbd5e1; }
+  *{ box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html,body{ margin:0; padding:0; }
+  body{
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    background:#eef2f7; color:#1e293b; user-select:none; -webkit-user-select:none;
+    display:flex; flex-direction:column; align-items:center; min-height:100vh; padding:14px 10px 24px;
+  }
+  header{ text-align:center; margin-bottom:10px; }
+  header h1{ margin:0; font-size:24px; letter-spacing:.2px; }
+  header p{ margin:4px 0 0; font-size:13px; color:#64748b; }
+  .card{
+    background:#fff; border-radius:18px; box-shadow:0 4px 18px rgba(15,23,42,.10);
+    padding:12px; width:100%;
+    max-width:1040px;   /* JS (fit) sizes this to the viewport so canvas + hint + buttons never need scrolling */
+  }
+  .boardWrap{ position:relative; }
+  .ovl{
+    position:absolute; width:34px; height:34px; border-radius:10px; border:1.5px solid #cbd5e1;
+    background:rgba(255,255,255,.88); color:#334155; font-size:19px; font-weight:700;
+    display:flex; align-items:center; justify-content:center; cursor:pointer; padding:0; line-height:1;
+  }
+  .ovl svg{ width:18px; height:18px; }
+  .ovl:active{ background:#eef7f5; }
+  #zoomIn{ top:8px; right:8px; }
+  #zoomOut{ top:8px; right:48px; }
+  #fsBtn{ bottom:8px; right:8px; }
+  #ed{
+    position:absolute; width:68px; display:none; z-index:20;
+    border:2px solid #0e7c70; border-radius:8px; padding:2px 6px;
+    font-size:14px; font-weight:700; color:#0b5f56; background:#fff; text-align:center;
+  }
+  .card:fullscreen, body.fsMax .card{ border-radius:0; max-width:none; width:100%; }
+  body.fsMax .card{ position:fixed; inset:0; height:100vh; z-index:50; overflow:auto; }
+  #board{ display:block; width:100%; height:auto; border-radius:12px; touch-action:none; cursor:crosshair;
+          -webkit-touch-callout:none; }            /* the 1-second hold must not open the iOS callout */
+  #dwellDot{ animation:dwellPulse .9s ease-out forwards; transform-box:fill-box; transform-origin:center; }
+  @keyframes dwellPulse{ 0%{ transform:scale(.35); opacity:.9 } 100%{ transform:scale(2.4); opacity:0 } }
+  #hint{
+    margin-top:9px; min-height:38px; display:flex; align-items:center; justify-content:center;
+    background:#f8fafc; border:1px solid var(--line); border-radius:10px;
+    font-size:13.5px; text-align:center; padding:4px 12px; color:#334155; line-height:1.35;
+  }
+  #hint.warn{ background:#fef2f2; border-color:#fecaca; color:#b91c1c; }
+  .controls{ display:flex; flex-wrap:wrap; gap:8px; justify-content:center; margin-top:10px; }
+  .controls .sep{ width:1px; background:var(--line); margin:4px 4px; }
+  button.tool{
+    display:flex; align-items:center; gap:7px; padding:9px 12px; border-radius:12px;
+    border:1.5px solid var(--line); background:#fff; font-size:13.5px; font-weight:600; color:#334155;
+    cursor:pointer; transition:box-shadow .15s, border-color .15s, background .15s;
+  }
+  button.tool svg{ width:22px; height:22px; flex:0 0 auto; }
+  button.tool.armed{
+    border-color:var(--teal); background:#eef7f5; color:#0b5f56;
+    box-shadow:0 0 0 3px rgba(14,124,112,.18);
+  }
+  button.tool .dot{ width:12px; height:12px; border-radius:50%; border:1px solid rgba(0,0,0,.15); }
+  button.tool.off{ opacity:.55; border-style:dashed; }
+  body.compact button.tool{ padding:6px 8px; font-size:11.5px; gap:5px; }
+  body.compact button.tool svg{ width:18px; height:18px; }
+  body.compact #hint{ font-size:12.5px; }
+  button.action{ background:#f8fafc; }
+  button.action.danger.armed{ border-color:#dc2626; background:#fef2f2; color:#b91c1c; box-shadow:0 0 0 3px rgba(220,38,38,.15); }
+  @media (max-width:700px){ button.tool{ padding:8px 9px; font-size:12px; } header h1{ font-size:20px; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Geometric Drawing Tool</h1>
+  <p>Construct triangles (ASA · SAS · SSS · RHS) and bisectors on a 1&nbsp;cm grid — each grid square is 1&nbsp;cm.</p>
+</header>
+
+<div class="card">
+  <div class="boardWrap">
+  <svg id="board" viewBox="0 0 1000 470" xmlns="http://www.w3.org/2000/svg">
+    <g id="grid"></g>
+    <g id="ink"></g>
+    <g id="marks"></g>
+    <g id="live"></g>
+    <g id="instr"></g>
+  </svg>
+    <button class="ovl" id="zoomIn" title="Zoom in">+</button>
+    <button class="ovl" id="zoomOut" title="Zoom out">&minus;</button>
+    <button class="ovl" id="fsBtn" title="Full screen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+    <input id="ed" type="text" inputmode="decimal" autocomplete="off">
+  </div>
+  <div id="hint"></div>
+  <div class="controls" id="controls"></div>
+</div>
+
+<script>
+'use strict';
+/* ================= constants & state ================= */
+const W = 1000, H = 470, CM = 40;
+const RL = { L: 440, HH: 28 };       // ruler half-length, half-height (local px)
+const PT_R = 160;                    // protractor radius
+const INK = '#334155';
+const PENS = { p1:'#e5484d', p2:'#2563eb', p3:'#16a34a', p4:'#e0870a', p5:'#8b5cf6' };
+
+const svg   = document.getElementById('board');
+const gGrid = document.getElementById('grid');
+const gInk  = document.getElementById('ink');
+const gMarks = document.getElementById('marks');
+const gLive = document.getElementById('live');
+const gInstr= document.getElementById('instr');
+const hintEl= document.getElementById('hint');
+
+const S = {
+  tool: 'ruler',
+  inkColor: INK,
+  ruler: { cx: 500, cy: 80, a: 0 },
+  prot:  { cx: 760, cy: 330, a: 0 },
+  comp:  { px: 240, py: 280, tx: 320, ty: 280 },
+  items: [],          // every record: strokes, length labels, angle marks
+  ops: [],            // undo log: {t:'add'|'del', rec}
+  vis: { ruler:true, protractor:true, compass:true },   // instrument visibility (eye buttons)
+  clearArm: 0, clearTimer: null
+};
+let mode = null, M = null;
+
+/* ================= tiny helpers ================= */
+const D2R = Math.PI/180, R2D = 180/Math.PI;
+const clamp = (v,a,b) => Math.max(a, Math.min(b, v));
+const hyp = Math.hypot;
+const wrapPI = a => { while (a >  Math.PI) a -= 2*Math.PI; while (a < -Math.PI) a += 2*Math.PI; return a; };
+const NS = 'http://www.w3.org/2000/svg';
+function el(tag, attrs, parent){
+  const n = document.createElementNS(NS, tag);
+  for (const k in attrs) n.setAttribute(k, attrs[k]);
+  if (parent) parent.appendChild(n);
+  return n;
+}
+function toLocal(e){
+  const r = svg.getBoundingClientRect();
+  const vb = svg.viewBox.baseVal;                // zoom-aware mapping (the viewBox shifts with zoom)
+  return { x: vb.x + (e.clientX - r.left) * vb.width / r.width,
+           y: vb.y + (e.clientY - r.top) * vb.height / r.height };
+}
+let ZOOM = 1;
+function setZoom(z){
+  ZOOM = clamp(z, 0.6, 3);
+  const vw = W / ZOOM, vh = H / ZOOM;            // smaller viewBox region = magnified view
+  svg.setAttribute('viewBox', ((W - vw) / 2) + ' ' + ((H - vh) / 2) + ' ' + vw + ' ' + vh);
+}
+function loc2w(cx, cy, aRad, lx, ly){
+  const c = Math.cos(aRad), s = Math.sin(aRad);
+  return { x: cx + lx*c - ly*s, y: cy + lx*s + ly*c };
+}
+function w2loc(cx, cy, aRad, wx, wy){
+  const c = Math.cos(aRad), s = Math.sin(aRad), dx = wx-cx, dy = wy-cy;
+  return { lx: dx*c + dy*s, ly: -dx*s + dy*c };
+}
+function pathD(pts){ return pts.map((p,i)=>(i? 'L':'M')+p[0].toFixed(1)+' '+p[1].toFixed(1)).join(' '); }
+
+/* ================= grid ================= */
+(function buildGrid(){
+  let minor = '', major = '';
+  for (let x = 0; x <= W; x += CM){ if (x % 200) minor += `M${x} 0V${H}`; else major += `M${x} 0V${H}`; }
+  for (let y = 0; y <= H; y += CM){ if (y % 200) minor += `M0 ${y}H${W}`; else major += `M0 ${y}H${W}`; }
+  el('path', { d: minor, stroke:'#dce4ee', 'stroke-width':1, fill:'none' }, gGrid);
+  el('path', { d: major, stroke:'#c6d1de', 'stroke-width':1.3, fill:'none' }, gGrid);
+  el('rect', { x:1, y:1, width:W-2, height:H-2, rx:10, fill:'none', stroke:'#94a3b8', 'stroke-width':1.5 }, gGrid);
+})();
+
+/* ================= ruler ================= */
+const rulerG = el('g', { id:'rulerG' }, gInstr);
+let rulerRotH, protRotH;                     // rotate handles, shown only while their tool is armed
+(function buildRuler(){
+  el('rect', { x:-RL.L/2-4, y:-RL.HH-4, width:RL.L+8, height:2*RL.HH+8, rx:7,
+               fill:'rgba(255,255,255,0.62)', stroke:'#64748b', 'stroke-width':1.6 }, rulerG);
+  el('line', { x1:-RL.L/2, y1:-RL.HH, x2:RL.L/2, y2:-RL.HH, stroke:'#475569', 'stroke-width':1.4 }, rulerG);
+  el('line', { x1:-RL.L/2, y1: RL.HH, x2:RL.L/2, y2: RL.HH, stroke:'#475569', 'stroke-width':1.4 }, rulerG);
+  for (let mm = 0; mm <= RL.L/4; mm++){                    // every 2 px units = 1 mm  (4 px = 1 mm)
+    const x = -RL.L/2 + mm*4;
+    const cm = mm % 10 === 0, half = mm % 5 === 0;
+    const len = cm ? 11 : (half ? 7 : 3.6);
+    el('line', { x1:x, y1:-RL.HH, x2:x, y2:-RL.HH+len, stroke:'#475569', 'stroke-width': cm?1.3:0.9 }, rulerG);
+    el('line', { x1:x, y1: RL.HH, x2:x, y2: RL.HH-len, stroke:'#475569', 'stroke-width': cm?1.3:0.9 }, rulerG);
+    if (cm){
+      const t = el('text', { x:x+3, y:-RL.HH+22, 'font-size':10, fill:'#334155',
+                             'text-anchor':'middle', 'font-weight':600 }, rulerG);
+      t.textContent = String(mm/10);
+    }
+  }
+  rulerRotH = el('g', { id:'rulerRot' }, rulerG);
+  const h = rulerRotH;
+  el('circle', { cx:RL.L/2+27, cy:0, r:11, fill:'#fff', stroke:'#64748b', 'stroke-width':1.8 }, h);
+  el('path', { d:`M ${RL.L/2+27} -5 A 5 5 0 1 1 ${RL.L/2+22} 1.5`, fill:'none', stroke:'#0e7c70', 'stroke-width':2 }, h);
+  el('path', { d:`M ${RL.L/2+20} 2 l 2.6 -3.4 l 3.6 2.2`, fill:'none', stroke:'#0e7c70', 'stroke-width':2, 'stroke-linecap':'round' }, h);
+})();
+
+/* ================= protractor ================= */
+const protG = el('g', { id:'protG' }, gInstr);
+(function buildProt(){
+  el('path', { d:`M ${-PT_R} 0 A ${PT_R} ${PT_R} 0 0 1 ${PT_R} 0 Z`,   // sweep 1 = through the TOP (0,-PT_R)
+               fill:'rgba(147,197,253,0.16)', stroke:'#64748b', 'stroke-width':1.6 }, protG);
+  for (let d = 0; d <= 180; d++){
+    const a = d*D2R, ca = Math.cos(a), sa = -Math.sin(a);
+    const len = d%10===0 ? 11 : (d%5===0 ? 7.5 : 3.8);
+    el('line', { x1:ca*PT_R, y1:sa*PT_R, x2:ca*(PT_R-len), y2:sa*(PT_R-len),
+                 stroke:'#334155', 'stroke-width': d%10===0?1.2:0.8 }, protG);
+    if (d % 10 === 0){
+      const onBase = (d === 0 || d === 180);       // keep 0/180 clear of the baseline stroke
+      const t = el('text', { x:ca*(PT_R-24), y:(onBase ? 15 : sa*(PT_R-24)+3), 'font-size':9.5, fill:'#1e293b',
+                             'text-anchor':'middle', 'font-weight':600 }, protG);
+      t.textContent = String(d);
+      const t2 = el('text', { x:ca*(PT_R-40), y:(onBase ? 29 : sa*(PT_R-40)+2.5), 'font-size':7.5, fill:'#94a3b8',
+                              'text-anchor':'middle' }, protG);
+      t2.textContent = String(180-d);
+    }
+  }
+  el('line', { x1:-PT_R, y1:0, x2:PT_R, y2:0, stroke:'#334155', 'stroke-width':2 }, protG);
+  el('circle', { cx:0, cy:0, r:2.6, fill:'#334155' }, protG);
+  el('path', { d:'M -9 0 H 9 M 0 -9 V 9', stroke:'#334155', 'stroke-width':1, fill:'none' }, protG);
+  protRotH = el('g', { id:'protRot' }, protG);
+  const h = protRotH;
+  el('circle', { cx:0, cy:-(PT_R+20), r:11, fill:'#fff', stroke:'#64748b', 'stroke-width':1.8 }, h);
+  el('path', { d:`M -5 ${-(PT_R+20)} A 5 5 0 1 1 1.5 ${-(PT_R+15)}`, fill:'none', stroke:'#0e7c70', 'stroke-width':2 }, h);
+  el('path', { d:`M 2 ${-(PT_R+14)} l -3.4 -2.6 l 2.2 -3.6`, fill:'none', stroke:'#0e7c70', 'stroke-width':2, 'stroke-linecap':'round' }, h);
+})();
+
+/* ================= compass ================= */
+const compG = el('g', { id:'compG' }, gInstr);
+const cLegBrown = el('line', { stroke:'#b45309', 'stroke-width':5, 'stroke-linecap':'round' }, compG);  // anchor leg
+const cLegGray  = el('line', { stroke:'#475569', 'stroke-width':5, 'stroke-linecap':'round' }, compG);  // drawing (pencil) leg
+const cHinge   = el('circle', { r:6.5, fill:'#64748b', stroke:'#334155', 'stroke-width':1.5 }, compG);
+const cPenTip  = el('path', { fill:'#475569' }, compG);                       // pencil point on the grey leg
+const cAnchorH  = el('circle', { r:7.5, fill:'none', stroke:'#b45309', 'stroke-width':2.2 }, compG);
+const cAnchorDot= el('circle', { r:2, fill:'#b45309' }, compG);
+const cTraceH   = el('circle', { r:9.5, fill:'none', stroke:'#475569', 'stroke-width':2.4 }, compG);
+const cTraceDot = el('circle', { r:2.2, fill:'#475569' }, compG);
+const cRadLbl  = el('text', { 'font-size':11.5, fill:'#475569', 'font-weight':700, 'text-anchor':'middle',
+                              style:'paint-order:stroke; stroke:#ffffff; stroke-width:3px;' }, compG);
+
+/* ================= live preview ================= */
+const livePath = el('path', { fill:'none', 'stroke-linecap':'round', 'stroke-linejoin':'round', opacity:0.85 }, gLive);
+const dwellDot = el('circle', { id:'dwellDot', r:9, fill:'none', stroke:'#0e7c70', 'stroke-width':2.5,
+                                style:'display:none' }, gLive);   // hold-to-straighten timing pulse
+function pulseDwell(p){
+  dwellDot.style.display = '';
+  dwellDot.setAttribute('cx', p.x); dwellDot.setAttribute('cy', p.y);
+  dwellDot.style.animation = 'none';
+  dwellDot.getBoundingClientRect();             // force reflow so the pulse restarts
+  dwellDot.style.animation = '';
+}
+
+/* ================= render ================= */
+function hingePos(c){                          // the vertex the compass is held from
+  const dx = c.tx-c.px, dy = c.ty-c.py, r = hyp(dx, dy);
+  let nx = 0, ny = -1;
+  if (r > 1e-6){ nx = -dy/r; ny = dx/r; if (ny > 0){ nx = -nx; ny = -ny; } }
+  const h = Math.max(r*0.9, 30);
+  return { x:(c.px+c.tx)/2 + nx*h, y:(c.py+c.ty)/2 + ny*h };
+}
+function render(){
+  rulerG.style.display = S.vis.ruler ? '' : 'none';
+  protG.style.display  = S.vis.protractor ? '' : 'none';
+  compG.style.display  = S.vis.compass ? '' : 'none';
+  rulerRotH.style.display = (S.tool === 'ruler' && S.vis.ruler) ? '' : 'none';
+  protRotH.style.display  = (S.tool === 'protractor' && S.vis.protractor) ? '' : 'none';
+  const cArmed = S.tool === 'compass' && S.vis.compass;    // idle compass reads as furniture, not ink
+  [cAnchorH, cAnchorDot, cTraceH, cTraceDot, cRadLbl, cHinge].forEach(n => n.style.display = cArmed ? '' : 'none');
+  [cLegBrown, cLegGray, cPenTip, cHinge].forEach(n => n.setAttribute('opacity', cArmed ? 1 : 0.65));
+  rulerG.setAttribute('transform', `translate(${S.ruler.cx} ${S.ruler.cy}) rotate(${S.ruler.a})`);
+  protG.setAttribute('transform', `translate(${S.prot.cx} ${S.prot.cy}) rotate(${S.prot.a})`);
+
+  const c = S.comp, dx = c.tx-c.px, dy = c.ty-c.py, r = hyp(dx, dy);
+  const hp = hingePos(c);
+  const Hx = hp.x, Hy = hp.y;
+  cLegBrown.setAttribute('x1',Hx); cLegBrown.setAttribute('y1',Hy);
+  cLegBrown.setAttribute('x2',c.px); cLegBrown.setAttribute('y2',c.py);   // brown leg -> anchor foot
+  cLegGray.setAttribute('x1',Hx); cLegGray.setAttribute('y1',Hy);
+  cLegGray.setAttribute('x2',c.tx); cLegGray.setAttribute('y2',c.ty);     // grey leg -> drawing foot
+  cHinge.setAttribute('cx',Hx); cHinge.setAttribute('cy',Hy);
+  const va = Math.atan2(c.ty-Hy, c.tx-Hx);              // pencil point on the grey drawing leg
+  const tf = [[c.tx, c.ty],
+              [c.tx+12*Math.cos(va+2.5), c.ty+12*Math.sin(va+2.5)],
+              [c.tx+12*Math.cos(va-2.5), c.ty+12*Math.sin(va-2.5)]];
+  cPenTip.setAttribute('d', pathD(tf)+'Z');
+  cAnchorH.setAttribute('cx',c.px); cAnchorH.setAttribute('cy',c.py);
+  cAnchorDot.setAttribute('cx',c.px); cAnchorDot.setAttribute('cy',c.py);
+  cTraceH.setAttribute('cx',c.tx); cTraceH.setAttribute('cy',c.ty);
+  cTraceDot.setAttribute('cx',c.tx); cTraceDot.setAttribute('cy',c.ty);
+  const ou = r>1e-6 ? [dx/r, dy/r] : [1,0];
+  cRadLbl.setAttribute('x', c.tx+ou[0]*42); cRadLbl.setAttribute('y', c.ty+ou[1]*42+4);
+  cRadLbl.textContent = `r = ${(r/CM).toFixed(2)} cm`;
+
+  document.querySelectorAll('button[data-tool]').forEach(b => {
+    b.classList.toggle('armed', b.dataset.tool === S.tool);
+    if (S.vis[b.dataset.tool] !== undefined) b.classList.toggle('off', !S.vis[b.dataset.tool]);
+  });
+}
+
+/* ================= hints ================= */
+const toolName = { ruler:'Ruler', protractor:'Protractor', compass:'Compass', pencil:'Pencil', len:'Length label', ang:'Angle mark' };
+function setHint(msg, warn){
+  hintEl.textContent = msg;
+  hintEl.classList.toggle('warn', !!warn);
+}
+function toolHint(){
+  const t = S.tool;
+  if (t === 'ruler')      return 'RULER — drag the body to move it, turn the round handle to rotate. Draw along either edge with the Pencil.';
+  if (t === 'protractor') return 'PROTRACTOR — drag it so the centre sits on the vertex, rotate with the round handle. With the Pencil, start a stroke on the centre to mark a ray.';
+  if (t === 'compass')    return 'COMPASS — drag the BROWN foot to place it. Pull the GREY foot to open it (double-tap the r = … cm label to type the radius). Then HOLD the compass by its VERTEX and swing it around the brown foot: only that draws.';
+  if (t === 'pencil')     return 'PENCIL — draw freehand; HOLD still for a second at the end (or start ON the ruler) to snap the line straight; start on the protractor centre to mark a ray.';
+  if (t === 'len')        return 'LENGTH — tap a line to label how long it is. Double-tap the number to type a new length: the line stretches to match. Tap the same line to remove its label.';
+  if (t === 'ang')        return 'ANGLE — tap where two of your lines meet to mark the angle between them with its size. Tap the same corner again to remove the mark.';
+  return `${toolName[t] || 'Pen'} — draw freehand in this colour; HOLD still for a second at the end (or start ON the ruler) to snap the line straight, or start on the protractor centre to mark a ray.`;
+}
+
+/* ================= records / undo / clear ================= */
+const KIND_NAME = { free:'stroke', ruled:'ruled line', ray:'ray', arc:'compass arc',
+                    lenLbl:'length label', angMark:'angle mark' };
+function pushRec(rec, attrs, layer, tag){
+  rec.el = el(tag || 'path', attrs, layer);
+  rec.layer = layer;
+  S.items.push(rec);
+  S.ops.push({ t:'add', rec });
+  return rec;
+}
+function commit(kind, pts){
+  if (pts.length < 2) return null;
+  if ((kind === 'ruled' || kind === 'ray') && hyp(pts[1][0]-pts[0][0], pts[1][1]-pts[0][1]) < 2) return null;
+  const width = (S.tool === 'pencil') ? 1.8 : (PENS[S.tool] ? 3.6 : 2.2);
+  return pushRec({ kind, color:S.inkColor, width, pts },
+    { d:pathD(pts), fill:'none', stroke:S.inkColor, 'stroke-width':width,
+      'stroke-linecap':'round', 'stroke-linejoin':'round' }, gInk);
+}
+function removeRec(rec){
+  const i = S.items.indexOf(rec);
+  if (i > -1) S.items.splice(i, 1);
+  if (rec.el) rec.el.remove();
+  S.ops.push({ t:'del', rec });
+}
+function undo(){
+  const op = S.ops.pop();
+  if (!op){ setHint('Nothing left to undo.', true); return; }
+  if (op.t === 'add'){
+    const i = S.items.indexOf(op.rec);
+    if (i > -1) S.items.splice(i, 1);
+    if (op.rec.el) op.rec.el.remove();
+    setHint(`Undo — removed the last ${KIND_NAME[op.rec.kind] || 'item'}.`);
+  } else if (op.t === 'edit'){
+    op.rec.pts = op.before.spts;
+    op.rec.el.setAttribute('d', pathD(op.rec.pts));
+    if (op.before.lblRec){
+      const L = op.before.lblRec;
+      L.pts = op.before.lpts;
+      L.text = op.before.ltext;
+      L.el.setAttribute('x', L.pts[0][0]);
+      L.el.setAttribute('y', L.pts[0][1] + 4);
+      L.el.textContent = L.text;
+    }
+    if (op.before.angRec){
+      const m = op.before.angRec, V = m.at;
+      m.span = op.before.aspan; m.from = op.before.afrom; m.lp = op.before.alp;
+      const pts = []; const n = Math.max(2, Math.ceil(m.span / (Math.PI/24)));
+      for (let k = 0; k <= n; k++){ const a = m.from + m.span*k/n;
+        pts.push([V[0] + 26*Math.cos(a), V[1] + 26*Math.sin(a)]); }
+      m.el.querySelector('path').setAttribute('d', pathD(pts));
+      const bis = m.from + m.span/2;
+      m.lp = [V[0] + 44*Math.cos(bis), V[1] + 44*Math.sin(bis) + 4];
+      const tt = m.el.querySelector('text');
+      tt.setAttribute('x', m.lp[0]); tt.setAttribute('y', m.lp[1]);
+      tt.textContent = fmt(m.span*R2D) + '°';
+    }
+    setHint('Undo — the line and its labels went back to how they were.');
+  } else {
+    op.rec.layer.appendChild(op.rec.el);
+    S.items.push(op.rec);
+    setHint(`Undo — restored the ${KIND_NAME[op.rec.kind] || 'item'}.`);
+  }
+}
+function clearAll(){
+  S.items.forEach(r => r.el && r.el.remove());
+  S.items.length = 0;
+  S.ops.length = 0;
+  setHint('Board cleared — all drawings removed. The ruler, protractor and compass stay in place.');
+}
+
+/* ================= length & angle labelling ================= */
+const mod2pi = a => { a %= 2*Math.PI; return a < 0 ? a + 2*Math.PI : a; };
+function fmt(v){ const r = Math.round(v); return Math.abs(v - r) < 0.08 ? String(r) : v.toFixed(1); }
+function distSeg(p, a, b){
+  const dx = b[0]-a[0], dy = b[1]-a[1], L2 = dx*dx + dy*dy;
+  let t = L2 ? ((p.x-a[0])*dx + (p.y-a[1])*dy) / L2 : 0;
+  t = clamp(t, 0, 1);
+  return hyp(p.x - (a[0]+dx*t), p.y - (a[1]+dy*t));
+}
+function mainSeg(rec){                       // straight segment standing in for a record
+  if (rec.kind === 'ruled' || rec.kind === 'ray') return [rec.pts[0], rec.pts[1]];
+  if (rec.kind === 'free') return [rec.pts[0], rec.pts[rec.pts.length-1]];
+  return null;                               // arcs are not straight lines
+}
+function lineX(s1, s2){                      // intersection of the two infinite lines
+  const dx1 = s1[1][0]-s1[0][0], dy1 = s1[1][1]-s1[0][1];
+  const dx2 = s2[1][0]-s2[0][0], dy2 = s2[1][1]-s2[0][1];
+  const den = dx1*dy2 - dy1*dx2;
+  if (Math.abs(den) < 1e-9) return null;     // parallel
+  const t = ((s2[0][0]-s1[0][0])*dy2 - (s2[0][1]-s1[0][1])*dx2) / den;
+  return { x:s1[0][0] + dx1*t, y:s1[0][1] + dy1*t };
+}
+function lenTap(p){
+  let best = null, bestArc = null;
+  S.items.forEach(rec => {
+    const seg = mainSeg(rec);
+    if (seg){
+      const d = distSeg(p, seg[0], seg[1]);
+      if (!best || d < best.d) best = { rec, d, seg };
+    } else if (rec.kind === 'arc'){
+      const d = distSeg(p, rec.pts[0], rec.pts[rec.pts.length-1]);
+      if (!bestArc || d < bestArc.d) bestArc = { rec, d };
+    }
+  });
+  if (bestArc && (!best || bestArc.d < best.d) && bestArc.d < 16){
+    warn('Arcs have a radius, not a length — drag the compass tip to read it.');
+    return;
+  }
+  if (!best || best.d > 14){ warn('Tap closer to a line to label its length.'); return; }
+  const existing = S.items.find(r => r.kind === 'lenLbl' && r.strokeId === best.rec);
+  if (existing){ removeRec(existing); setHint('Length label removed — tap the same line again to put it back.'); return; }
+  const [a, b] = best.seg, L = hyp(b[0]-a[0], b[1]-a[1]) / CM;
+  const mx = (a[0]+b[0])/2, my = (a[1]+b[1])/2;
+  let nx = -(b[1]-a[1]), ny = b[0]-a[0];
+  const nn = hyp(nx, ny) || 1; nx /= nn; ny /= nn;
+  if (ny > 0){ nx = -nx; ny = -ny; }         // prefer the label above the line
+  const text = `${fmt(L)} cm`;
+  const rec = { kind:'lenLbl', color:best.rec.color, strokeId:best.rec, text, pts:[[mx+nx*16, my+ny*16]] };
+  const t = pushRec(rec, { x:mx+nx*16, y:my+ny*16+4, 'font-size':12.5, 'font-weight':700,
+    'text-anchor':'middle', fill:rec.color, style:'paint-order:stroke; stroke:#ffffff; stroke-width:3.5px;' }, gMarks, 'text');
+  t.el.textContent = text;
+  setHint(`Length labelled: ${text}. Tap the same line again to remove the label.`);
+}
+function angTap(p){
+  const segs = [];
+  S.items.forEach(rec => { const s = mainSeg(rec); if (s) segs.push({ rec, s }); });
+  let best = null;
+  for (let i = 0; i < segs.length; i++) for (let j = i+1; j < segs.length; j++){
+    const V = lineX(segs[i].s, segs[j].s);
+    if (!V) continue;
+    const dV = hyp(p.x-V.x, p.y-V.y);
+    if (dV > 45) continue;                   // the tap must sit near the corner
+    const dA = distSeg(V, segs[i].s[0], segs[i].s[1]);
+    const dB = distSeg(V, segs[j].s[0], segs[j].s[1]);
+    if (dA > 12 || dB > 12) continue;        // the corner must lie on both drawn lines
+    const score = dV + dA + dB;
+    if (!best || score < best.score) best = { A:segs[i], B:segs[j], V, score };
+  }
+  if (!best){ warn('Tap near the corner where two of your lines meet.'); return; }
+  const existing = S.items.find(m => m.kind === 'angMark' &&
+    hyp(m.at[0]-best.V.x, m.at[1]-best.V.y) < 8 &&
+    m.a.includes(best.A.rec) && m.a.includes(best.B.rec));
+  if (existing){ removeRec(existing); setHint('Angle mark removed — tap the same corner again to mark it again.'); return; }
+  /* four rays around the vertex; mark the sector that contains the tap */
+  const dir = s => Math.atan2(s[1][1]-s[0][1], s[1][0]-s[0][0]);
+  const rays = [
+    { a: mod2pi(dir(best.A.s)), own: best.A.rec }, { a: mod2pi(dir(best.A.s)+Math.PI), own: best.A.rec },
+    { a: mod2pi(dir(best.B.s)), own: best.B.rec }, { a: mod2pi(dir(best.B.s)+Math.PI), own: best.B.rec }
+  ].sort((u, v) => u.a - v.a);
+  let t = mod2pi(Math.atan2(p.y-best.V.y, p.x-best.V.x));
+  let lo = null, hi = null, loOwn = null, hiOwn = null;
+  const tt = (rays.length && t < rays[0].a) ? t + 2*Math.PI : t;
+  for (let i = 0; i < rays.length; i++){
+    const l = rays[i].a, h = (i < rays.length-1 ? rays[i+1].a : rays[0].a + 2*Math.PI);
+    if (tt >= l && tt < h){
+      lo = l; hi = h;
+      loOwn = rays[i].own;
+      hiOwn = rays[i < rays.length-1 ? i+1 : 0].own;
+      break;
+    }
+  }
+  if (lo === null){ lo = rays[rays.length-1].a; hi = rays[0].a + 2*Math.PI; loOwn = rays[rays.length-1].own; hiOwn = rays[0].own; }
+  const span = hi - lo;
+  const pts = [];
+  const n = Math.max(2, Math.ceil(span / (Math.PI/24)));
+  for (let k = 0; k <= n; k++){
+    const a = lo + span*k/n;
+    pts.push([best.V.x + 26*Math.cos(a), best.V.y + 26*Math.sin(a)]);
+  }
+  const bis = lo + span/2;
+  const text = fmt(span*R2D) + '°';
+  const lateOwn = S.items.indexOf(best.A.rec) > S.items.indexOf(best.B.rec) ? best.A.rec : best.B.rec;
+  const rec = { kind:'angMark', color:'#d97706', a:[best.A.rec, best.B.rec], at:[best.V.x, best.V.y],
+                span, from: lo, hiOwn, rotOwn: lateOwn, rotIsHi: hiOwn === lateOwn,
+                lp: [best.V.x + 44*Math.cos(bis), best.V.y + 44*Math.sin(bis) + 4] };
+  const g = pushRec(rec, {}, gMarks, 'g');
+  el('path', { d:pathD(pts), fill:'none', stroke:rec.color, 'stroke-width':2 }, g.el);
+  const tt2 = el('text', { x:best.V.x + 44*Math.cos(bis), y:best.V.y + 44*Math.sin(bis) + 4,
+    'font-size':12, 'font-weight':700, 'text-anchor':'middle',
+    fill:rec.color, style:'paint-order:stroke; stroke:#ffffff; stroke-width:3.5px;' }, g.el);
+  tt2.textContent = text;
+  setHint(`Angle marked: ${text}. Double-tap the number to type a size; tap the same corner to remove the mark.`);
+}
+
+/* ================= editing the numbers in place ================= */
+function labelHit(p){
+  for (const rec of S.items){
+    if (rec.kind === 'lenLbl' && hyp(p.x-rec.pts[0][0], p.y-rec.pts[0][1]) < 16)
+      return { kind:'len', rec };
+    if (rec.kind === 'angMark' && rec.lp && hyp(p.x-rec.lp[0], p.y-rec.lp[1]) < 16)
+      return { kind:'ang', rec };
+  }
+  if (S.tool === 'compass' && S.vis.compass){
+    if (hyp(p.x - +cRadLbl.getAttribute('x'), p.y - +cRadLbl.getAttribute('y')) < 18)
+      return { kind:'radius' };
+  }
+  return null;
+}
+function placeEd(x, y, value){
+  const ed = document.getElementById('ed');
+  const br = svg.getBoundingClientRect(), bw = svg.parentElement.getBoundingClientRect();
+  const vb = svg.viewBox.baseVal;
+  ed.style.left = ((x - vb.x) * br.width / vb.width + br.left - bw.left - 34) + 'px';
+  ed.style.top  = ((y - vb.y) * br.height / vb.height + br.top - bw.top - 14) + 'px';
+  ed.style.display = 'block';
+  ed.value = value;
+  ed.focus(); ed.select();
+}
+function openEditor(hit){
+  editCtx = hit;
+  if (hit.kind === 'radius'){
+    const c = S.comp;
+    placeEd(+cRadLbl.getAttribute('x'), +cRadLbl.getAttribute('y'),
+            (hyp(c.tx-c.px, c.ty-c.py)/CM).toFixed(2));
+  } else if (hit.kind === 'ang'){
+    placeEd(hit.rec.lp[0], hit.rec.lp[1], hit.rec.text ? hit.rec.text.replace('°', '') : fmt(hit.rec.span*R2D));
+  } else {
+    placeEd(hit.rec.pts[0][0], hit.rec.pts[0][1], hit.rec.text.replace(' cm', ''));
+  }
+}
+function commitEd(){
+  const ed = document.getElementById('ed');
+  ed.style.display = 'none';
+  if (!editCtx) return;
+  const v = parseFloat(String(ed.value).replace(',', '.'));
+  const ctx = editCtx; editCtx = null;
+  if (isNaN(v) || v <= 0) return;
+  if (ctx.kind === 'radius'){
+    const c = S.comp, r0 = hyp(c.tx-c.px, c.ty-c.py);
+    const rc = clamp(v*CM, 20, 300);
+    if (r0 > 1e-6){ c.tx = c.px + (c.tx-c.px)/r0*rc; c.ty = c.py + (c.ty-c.py)/r0*rc; }
+    else { c.tx = c.px + rc; }
+    setHint('Compass opened to ' + (rc/CM).toFixed(2) + ' cm — hold the vertex and swing to draw.');
+  } else if (ctx.kind === 'len'){
+    const lbl = ctx.rec, st = lbl.strokeId;
+    const s = mainSeg(st);
+    if (!s) return;
+    let ddx = s[1][0]-s[0][0], ddy = s[1][1]-s[0][1];
+    const L0 = hyp(ddx, ddy) || 1; ddx /= L0; ddy /= L0;
+    const L = clamp(v*CM, 3, 950);
+    const before = { spts: st.pts.map(q => q.slice()), lblRec: lbl,
+                     lpts: lbl.pts.map(q => q.slice()), ltext: lbl.text };
+    const np1 = [s[0][0] + ddx*L, s[0][1] + ddy*L];
+    st.pts = [[s[0][0], s[0][1]], np1];              // first end stays; the line stretches along its direction
+    st.el.setAttribute('d', pathD(st.pts));
+    const mx = (s[0][0]+np1[0])/2, my = (s[0][1]+np1[1])/2;
+    let nx = -ddy, ny = ddx; const nn = hyp(nx, ny) || 1; nx /= nn; ny /= nn;
+    if (ny > 0){ nx = -nx; ny = -ny; }
+    lbl.text = fmt(L/CM) + ' cm';
+    lbl.pts = [[mx+nx*16, my+ny*16]];
+    lbl.el.setAttribute('x', mx+nx*16); lbl.el.setAttribute('y', my+ny*16+4);
+    lbl.el.textContent = lbl.text;
+    S.ops.push({ t:'edit', rec:st, before });
+    setHint('Line stretched to ' + lbl.text + ' — double-tap the number again any time.');
+  } else if (ctx.kind === 'ang'){
+    const m = ctx.rec;
+    const target = clamp(v, 1, 359) * D2R;
+    const dth = m.rotIsHi ? (target - m.span) : (m.span - target);
+    const st = m.rotOwn;                             // the LATER-drawn line turns; the first stays fixed
+    const V = m.at;
+    const before = { spts: st.pts.map(q => q.slice()), angRec: m,
+                     aspan: m.span, afrom: m.from, alp: m.lp.slice() };
+    const ca = Math.cos(dth), sa = Math.sin(dth);
+    st.pts = st.pts.map(q => {
+      const rx = q[0]-V[0], ry = q[1]-V[1];
+      return [V[0] + rx*ca - ry*sa, V[1] + rx*sa + ry*ca];
+    });
+    st.el.setAttribute('d', pathD(st.pts));
+    if (!m.rotIsHi) m.from = m.from + dth;           // the sector's lower ray moves with its line
+    m.span = target;
+    const pts = []; const n = Math.max(2, Math.ceil(target / (Math.PI/24)));
+    for (let k = 0; k <= n; k++){ const a = m.from + target*k/n;
+      pts.push([V[0] + 26*Math.cos(a), V[1] + 26*Math.sin(a)]); }
+    m.el.querySelector('path').setAttribute('d', pathD(pts));
+    const bis = m.from + target/2;
+    m.lp = [V[0] + 44*Math.cos(bis), V[1] + 44*Math.sin(bis) + 4];
+    const tt = m.el.querySelector('text');
+    tt.setAttribute('x', m.lp[0]); tt.setAttribute('y', m.lp[1]);
+    tt.textContent = fmt(target*R2D) + '°';
+    S.ops.push({ t:'edit', rec:st, before });
+    setHint('Angle adjusted to ' + fmt(target*R2D) + '° — one line turned about the vertex to match.');
+  }
+}
+(function wireEd(){
+  const ed = document.getElementById('ed');
+  ed.addEventListener('keydown', e => {
+    if (e.key === 'Enter') commitEd();
+    else if (e.key === 'Escape'){ ed.style.display = 'none'; editCtx = null; }
+  });
+  ed.addEventListener('blur', commitEd);
+})();
+
+/* ================= pointer routing ================= */
+function warn(msg){ setHint(msg, true); }
+
+let lastLabelTap = null, editCtx = null;
+
+function down(p){
+  const hit = labelHit(p);
+  if (hit){                                          // double-tap a number to edit it in place
+    const now = performance.now();
+    const key = hit.kind + (hit.rec ? S.items.indexOf(hit.rec) : 'r');
+    if (lastLabelTap && now - lastLabelTap.t < 400 && lastLabelTap.key === key &&
+        hyp(p.x-lastLabelTap.p[0], p.y-lastLabelTap.p[1]) < 24){
+      lastLabelTap = null;
+      openEditor(hit);
+    } else {
+      lastLabelTap = { t: now, p: [p.x, p.y], key };
+      setHint('Tap the number again to edit it.');
+    }
+    return;
+  }
+  lastLabelTap = null;
+  const t = S.tool;
+
+  if (t === 'ruler' || t === 'protractor'){
+    if (!S.vis[t]){ warn('The ' + toolName[t].toLowerCase() + ' is hidden — tap the ' + toolName[t] + ' button to show it first.'); return; }
+    const o = t === 'ruler' ? S.ruler : S.prot, a = o.a*D2R;
+    const hx = t === 'ruler' ? RL.L/2+27 : 0, hy = t === 'ruler' ? 0 : -(PT_R+20);
+    const hw = loc2w(o.cx, o.cy, a, hx, hy);
+    if (hyp(p.x-hw.x, p.y-hw.y) < 18){ mode = 'rot'; M = { o }; return; }
+    const l = w2loc(o.cx, o.cy, a, p.x, p.y);
+    const inside = t === 'ruler'
+      ? (Math.abs(l.lx) <= RL.L/2 && Math.abs(l.ly) <= RL.HH+6)
+      : ((Math.abs(l.lx) <= PT_R && l.ly <= 10 && l.ly >= -PT_R-4) && (l.ly >= -6 || hyp(l.lx, l.ly) <= PT_R));
+    if (inside){ mode = 'drag'; M = { dx:p.x-o.cx, dy:p.y-o.cy, o }; return; }
+    warn('Drag the ' + toolName[t].toLowerCase() + ' itself to move it — switch to the Pencil or a Pen to draw.');
+    return;
+  }
+
+  if (t === 'compass'){
+    if (!S.vis.compass){ warn('The compass is hidden — tap the Compass button to show it first.'); return; }
+    const c = S.comp;
+    if (hyp(p.x-c.px, p.y-c.py) < 14){ mode = 'dragC'; M = { dx:p.x-c.px, dy:p.y-c.py }; return; }   // brown foot relocates the compass
+    if (hyp(p.x-c.tx, p.y-c.ty) < 12){ mode = 'tipC'; M = { tx0:c.tx, ty0:c.ty }; return; }          // grey foot opens/closes the radius
+    const hp = hingePos(c);
+    if (hyp(p.x-hp.x, p.y-hp.y) < 20){               // the compass draws ONLY when held from its vertex
+      const r0 = hyp(c.tx-c.px, c.ty-c.py);
+      if (r0 < 16){ warn('Open the compass a little first — pull the grey foot away from the brown one.'); return; }
+      mode = 'sweep';
+      M = { aT0: Math.atan2(c.ty-c.py, c.tx-c.px),
+            a0: Math.atan2(p.y-c.py, p.x-c.px), last: Math.atan2(p.y-c.py, p.x-c.px),
+            total: 0, r0, pts: [[c.tx, c.ty]] };
+      return;
+    }
+    warn('Hold the compass by its VERTEX (the top joint) and swing it around the brown foot to draw.');
+    return;
+  }
+
+  if (t === 'len'){ lenTap(p); return; }
+  if (t === 'ang'){ angTap(p); return; }
+
+  /* pencil / pens */
+  const pr = S.prot, pa = pr.a*D2R;
+  if (S.vis.protractor && hyp(p.x-pr.cx, p.y-pr.cy) <= 20){
+    mode = 'ray'; M = { pts: [[pr.cx, pr.cy]] };
+    return;
+  }
+  const ru = S.ruler, ra = ru.a*D2R;
+  const lr = w2loc(ru.cx, ru.cy, ra, p.x, p.y);
+  if (S.vis.ruler && Math.abs(lr.lx) <= RL.L/2+14 && Math.abs(lr.ly) <= RL.HH+22){
+    const sy = (lr.ly >= 0 ? 1 : -1) * RL.HH;    // any press on/near the ruler snaps to its nearest edge
+    const w0 = loc2w(ru.cx, ru.cy, ra, clamp(lr.lx, -(RL.L/2-2), RL.L/2-2), sy);
+    mode = 'ruled'; M = { frame:ru, a:ra, sy, half:RL.L/2-2, pts: [[w0.x, w0.y]] };
+    return;
+  }
+  const lp = w2loc(pr.cx, pr.cy, pa, p.x, p.y);
+  if (S.vis.protractor && Math.abs(lp.lx) <= PT_R && Math.abs(lp.ly) <= 14){
+    const w0 = loc2w(pr.cx, pr.cy, pa, clamp(lp.lx, -(PT_R-2), PT_R-2), 0);
+    mode = 'ruled'; M = { frame:pr, a:pa, sy:0, half:PT_R-2, pts: [[w0.x, w0.y]] };
+    return;
+  }
+  mode = 'free'; M = { pts: [[p.x, p.y]], stretch:false, dwellTimer:null };
+}
+
+function sweepStep(c, p){                            // one rigid turn about the fixed brown foot
+  const a = Math.atan2(p.y-c.py, p.x-c.px);
+  const dA = wrapPI(a - M.last);
+  if (Math.abs(dA) > 0.004){
+    M.total += dA; M.last = a;
+    const aT = M.aT0 + (a - M.a0);
+    const nt = [c.px + M.r0*Math.cos(aT), c.py + M.r0*Math.sin(aT)];
+    M.pts.push(nt);
+    c.tx = nt[0]; c.ty = nt[1];                      // legs and vertex swing with the hand
+    livePath.setAttribute('d', pathD(M.pts));
+    livePath.setAttribute('stroke', S.inkColor);
+    livePath.setAttribute('stroke-width', 2.2);
+  }
+}
+
+function move(p){
+  if (mode === 'drag'){
+    const o = M.o;
+    o.cx = clamp(p.x-M.dx, 60, 940);
+    o.cy = clamp(p.y-M.dy, 36, 434);
+  } else if (mode === 'rot'){
+    M.o.a = Math.atan2(p.y-M.o.cy, p.x-M.o.cx)*R2D + (M.o === S.prot ? 90 : 0);
+  } else if (mode === 'dragC'){
+    const c = S.comp;
+    const nx = clamp(p.x-M.dx, 20, 980), ny = clamp(p.y-M.dy, 20, 450);
+    c.tx += nx-c.px; c.ty += ny-c.py;
+    c.px = nx; c.py = ny;
+  } else if (mode === 'sweep'){
+    sweepStep(S.comp, p);
+    return;
+  } else if (mode === 'tipC'){
+    const c = S.comp;                                // the grey foot only opens/closes the compass
+    let dx = p.x-c.px, dy = p.y-c.py, r = hyp(dx, dy);
+    if (r < 1e-6){ dx = 1; dy = 0; r = 1; }
+    const rc = clamp(r, 20, 300);
+    c.tx = c.px + dx/r*rc; c.ty = c.py + dy/r*rc;
+    return;
+  } else if (mode === 'ruled'){
+    const l = w2loc(M.frame.cx, M.frame.cy, M.a, p.x, p.y);
+    const w = loc2w(M.frame.cx, M.frame.cy, M.a, clamp(l.lx, -M.half, M.half), M.sy);
+    M.pts[1] = [w.x, w.y];
+    livePath.setAttribute('d', pathD(M.pts));
+    livePath.setAttribute('stroke', S.inkColor);
+    livePath.setAttribute('stroke-width', (S.tool === 'pencil') ? 1.8 : 3.6);
+    return;
+  } else if (mode === 'ray'){
+    const pr = S.prot;
+    const dx = p.x-pr.cx, dy = p.y-pr.cy, len = hyp(dx, dy);
+    if (len >= 10){
+      let t = 1;                                   // fraction of the pointer vector, clamped to the canvas
+      if (dx > 0) t = Math.min(t, (996-pr.cx)/dx); else if (dx < 0) t = Math.min(t, (4-pr.cx)/dx);
+      if (dy > 0) t = Math.min(t, (466-pr.cy)/dy); else if (dy < 0) t = Math.min(t, (4-pr.cy)/dy);
+      M.pts[1] = [pr.cx + dx*t, pr.cy + dy*t];
+      livePath.setAttribute('d', pathD(M.pts));
+      livePath.setAttribute('stroke', S.inkColor);
+      livePath.setAttribute('stroke-width', (S.tool === 'pencil') ? 1.8 : 3.6);
+    }
+    return;
+  } else if (mode === 'free'){
+    if (M.stretch){                              // held: the stroke stretches straight from its first point
+      M.pts = [M.pts[0], [p.x, p.y]];
+      livePath.setAttribute('d', pathD(M.pts));
+      return;
+    }
+    const last = M.pts[M.pts.length-1];
+    if (hyp(p.x-last[0], p.y-last[1]) > 2.5){
+      M.pts.push([p.x, p.y]);
+      livePath.setAttribute('d', pathD(M.pts));
+      livePath.setAttribute('stroke', S.inkColor);
+      livePath.setAttribute('stroke-width', (S.tool === 'pencil') ? 1.8 : 3.6);
+      pulseDwell(p);
+      clearTimeout(M.dwellTimer);
+      M.dwellTimer = setTimeout(() => {          // hold ~1 s at the end -> snap the stroke straight
+        if (mode !== 'free' || M.stretch || M.pts.length < 3) return;
+        M.stretch = true;
+        M.pts = [M.pts[0], M.pts[M.pts.length-1]];
+        livePath.setAttribute('d', pathD(M.pts));
+        dwellDot.style.display = 'none';
+        setHint('Held — the stroke snapped straight. Keep holding and move to stretch it between the two ends, then lift the pen.');
+      }, 900);
+    }
+    return;
+  }
+  render();
+}
+
+function up(p){
+  if (!mode) return;
+  if (M && M.dwellTimer) clearTimeout(M.dwellTimer);
+  dwellDot.style.display = 'none';
+  if (p && (mode === 'free' || mode === 'ruled' || mode === 'ray' || mode === 'sweep' || mode === 'tipC')) move(p);
+  if (mode === 'free' || mode === 'ruled' || mode === 'ray'){
+    commit(mode, M.pts);
+  } else if (mode === 'sweep'){
+    if (Math.abs(M.total) >= 0.07){
+      const pts = M.pts.filter((q,i) => i===0 || hyp(q[0]-M.pts[i-1][0], q[1]-M.pts[i-1][1]) > 0.4);
+      commit('arc', pts);
+      setHint(`Arc committed — radius ${(M.r0/CM).toFixed(2)} cm, sweep ${(Math.abs(M.total)*R2D).toFixed(1)}°. Keep sweeping for more of the circle.`);
+    } else {
+      setHint('Sweep too small — nothing drawn. Press and move around the pin in one motion.', true);
+    }
+  }
+  livePath.setAttribute('d', '');
+  mode = null; M = null;
+  render();
+}
+
+svg.addEventListener('pointerdown', e => { e.preventDefault(); down(toLocal(e)); });
+svg.addEventListener('contextmenu', e => e.preventDefault());   // long-press must not open a menu
+window.addEventListener('pointermove', e => { if (mode) move(toLocal(e)); });
+window.addEventListener('pointerup',   e => { if (mode) up(toLocal(e)); });
+window.addEventListener('pointercancel', () => { if (mode) up(null); });
+
+/* ================= toolbar ================= */
+const ICONS = {
+  ruler: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2.5" y="8" width="19" height="8" rx="1.5"/><path d="M6 8v3M9 8v2M12 8v3M15 8v2M18 8v3"/></svg>`,
+  protractor: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 18a9 9 0 0 1 18 0Z"/><path d="M3 18h18M12 18V9M7.5 18l1.5-5M16.5 18l-1.5-5"/></svg>`,
+  compass: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="4" r="1.6"/><path d="M12 5.5 7.5 20M12 5.5 16.5 20"/><path d="M7 15a9 9 0 0 0 10 0"/></svg>`,
+  pencil: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 20l1.2-4.2L16.4 4.6l3 3L8.2 18.8 4 20Z"/><path d="M14.5 6.5l3 3"/></svg>`,
+  pen: c => `<svg viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="1.8"><path d="M12 3l4 4-8.5 8.5L3 17l1.5-4.5L13 4z" transform="translate(2 1)"/><circle cx="9.5" cy="12.5" r="1.1" fill="${c}" stroke="none"/></svg>`,
+  len: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 12h18M3 12l3.5-3M3 12l3.5 3M21 12l-3.5-3M21 12l-3.5 3"/><path d="M9.5 8.5h5M9.5 15.5h5" opacity=".45"/></svg>`,
+  ang: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 20h16M4 20A16 16 0 0 1 20 4"/><path d="M11.5 20A8.5 8.5 0 0 1 16 12.6" opacity=".6"/></svg>`,
+  undo: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M8 6 3.5 10.5 8 15"/><path d="M3.5 10.5H14a5.5 5.5 0 0 1 0 11h-3"/></svg>`,
+  clear: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h16M9 7V5h6v2M6.5 7l1 13h9l1-13M10 11v6M14 11v6"/></svg>`
+};
+const PEN_NAMES = { p1:'Red', p2:'Blue', p3:'Green', p4:'Orange', p5:'Violet' };
+
+const controls = document.getElementById('controls');
+function addTool(key, icon, label){
+  const b = document.createElement('button');
+  b.className = 'tool'; b.dataset.tool = key;
+  b.innerHTML = icon + `<span>${label}</span>`;
+  b.addEventListener('click', () => { const prev = S.tool; selectTool(key, prev); });
+  controls.appendChild(b);
+}
+function addSep(){ const s = document.createElement('div'); s.className='sep'; controls.appendChild(s); }
+
+addTool('ruler',      ICONS.ruler, 'Ruler');
+addTool('protractor', ICONS.protractor, 'Protractor');
+addTool('compass',    ICONS.compass, 'Compass');
+addTool('pencil',     ICONS.pencil, 'Pencil');
+addSep();
+for (const k of Object.keys(PENS)) addTool(k, ICONS.pen(PENS[k]), PEN_NAMES[k]);
+addSep();
+addTool('len', ICONS.len, 'Length');
+addTool('ang', ICONS.ang, 'Angle');
+addSep();
+const undoBtn = document.createElement('button');
+undoBtn.className = 'tool action'; undoBtn.innerHTML = ICONS.undo + '<span>Undo</span>';
+undoBtn.addEventListener('click', () => { resetClear(); undo(); });
+controls.appendChild(undoBtn);
+const clearBtn = document.createElement('button');
+clearBtn.className = 'tool action danger'; clearBtn.id = 'clearBtn';
+clearBtn.innerHTML = ICONS.clear + '<span id="clearLbl">Clear all</span>';
+clearBtn.addEventListener('click', () => {
+  if (!S.clearArm){
+    S.clearArm = 1;
+    clearBtn.classList.add('armed');
+    document.getElementById('clearLbl').textContent = '⚠ Sure? Tap again';
+    S.clearTimer = setTimeout(resetClear, 2500);
+  } else { resetClear(); clearAll(); }
+});
+controls.appendChild(clearBtn);
+function resetClear(){
+  S.clearArm = 0;
+  clearTimeout(S.clearTimer);
+  clearBtn.classList.remove('armed');
+  document.getElementById('clearLbl').textContent = 'Clear all';
+}
+
+function selectTool(key, prev){
+  resetClear();
+  const isInstr = (key === 'ruler' || key === 'protractor' || key === 'compass');
+  if (isInstr && prev === key && S.vis[key]){
+    S.vis[key] = false;                        // tapping the armed instrument button hides it
+    S.tool = 'pencil'; S.inkColor = INK;
+    setHint(toolName[key] + ' hidden — tap the ' + toolName[key] + ' button again to bring it back.');
+    render(); fit(); return;
+  }
+  if (isInstr && !S.vis[key]) S.vis[key] = true;
+  S.tool = key;
+  S.inkColor = PENS[key] || INK;
+  setHint(toolHint());
+  render();
+  fit();
+}
+
+/* ================= screen fit: keep canvas + hint + buttons inside one viewport ================= */
+const cardEl = document.querySelector('.card');
+const headerEl = document.querySelector('header');
+function fit(){
+  for (let pass = 0; pass < 2; pass++){        // second pass settles the compact-button toggle
+    let w = 1040;
+    const isFs = document.fullscreenElement === cardEl || document.body.classList.contains('fsMax');
+    if (isFs){
+      cardEl.style.maxWidth = '';                // maximised: the card fills the viewport, CSS governs
+    } else {
+      for (let i = 0; i < 3; i++){               // chrome (wrapping) depends on width -> iterate to settle
+        const chrome = 81 + headerEl.offsetHeight + hintEl.offsetHeight + controls.offsetHeight;
+        w = Math.max(280, Math.min(1040, Math.floor((window.innerHeight - chrome - 6) * 2.128)));
+        cardEl.style.maxWidth = w + 'px';
+      }
+    }
+    const was = document.body.classList.contains('compact');
+    document.body.classList.toggle('compact', controls.offsetHeight > 96);
+    if (document.body.classList.contains('compact') === was) break;
+  }
+}
+window.addEventListener('resize', fit);
+
+/* ================= zoom & full screen ================= */
+document.getElementById('zoomIn').addEventListener('click', () => setZoom(ZOOM * 1.3));
+document.getElementById('zoomOut').addEventListener('click', () => setZoom(ZOOM / 1.3));
+const fsBtn = document.getElementById('fsBtn');
+fsBtn.addEventListener('click', () => {
+  const isFs = () => document.fullscreenElement === cardEl || document.body.classList.contains('fsMax');
+  if (isFs()){
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    document.body.classList.remove('fsMax');
+  } else {
+    const pr = cardEl.requestFullscreen && cardEl.requestFullscreen();
+    if (pr && pr.catch) pr.catch(() => { document.body.classList.add('fsMax'); fit(); });   // fallback: maximise the card
+  }
+  setTimeout(fit, 80);
+});
+document.addEventListener('fullscreenchange', fit);
+
+/* ================= debug hook ================= */
+window.__dbg = () => ({
+  tool: S.tool, inkColor: S.inkColor, mode,
+  ruler: { ...S.ruler }, prot: { ...S.prot },
+  comp: { ...S.comp, r: hyp(S.comp.tx-S.comp.px, S.comp.ty-S.comp.py)/CM },
+  strokes: S.items.map(s => ({ kind:s.kind, color:s.color, width:s.width, text:s.text,
+    at:s.at, lp:s.lp, spanDeg:(s.span !== undefined ? +(s.span*R2D).toFixed(2) : undefined),
+    n:(s.pts ? s.pts.length : 0), pts:(s.pts || []).map(q=>[+q[0].toFixed(1), +q[1].toFixed(1)]) })),
+  undoDepth: S.items.length, ops: S.ops.length
+});
+
+/* ================= init ================= */
+selectTool('ruler');
+fit();
+</script>
+</body>
+</html>
