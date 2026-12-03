@@ -36,9 +36,9 @@
   .ovl:active{ background:#eef7f5; }
   #zoomIn{ top:8px; right:8px; }
   #zoomOut{ top:8px; right:48px; }
-  #panUp{ top:48px; right:28px; font-size:13px; }
-  #panLeft{ top:88px; right:48px; font-size:13px; }
-  #panDown{ top:88px; right:28px; font-size:13px; }
+  #panUp{ top:48px; right:46px; font-size:13px; }
+  #panLeft{ top:88px; right:84px; font-size:13px; }
+  #panDown{ top:88px; right:46px; font-size:13px; }
   #panRight{ top:88px; right:8px; font-size:13px; }
   #fsBtn{ bottom:8px; right:8px; }
   #ed{
@@ -60,6 +60,7 @@
   #hint.warn{ background:#fef2f2; border-color:#fecaca; color:#b91c1c; }
   .controls{ display:flex; flex-wrap:wrap; gap:8px; justify-content:center; margin-top:10px; }
   .controls .sep{ width:1px; background:var(--line); margin:4px 4px; }
+  body.compact .controls .sep{ display:none; }   /* no stray dividers when the toolbar wraps */
   button.tool{
     display:flex; align-items:center; gap:7px; padding:9px 12px; border-radius:12px;
     border:1.5px solid var(--line); background:#fff; font-size:13.5px; font-weight:600; color:#334155;
@@ -83,9 +84,9 @@
     .ovl{ width:44px; height:44px; border-radius:13px; font-size:22px; }
     .ovl svg{ width:22px; height:22px; }
     #zoomOut{ right:58px; }
-    #panUp{ top:58px; right:58px; font-size:15px; }
-    #panLeft{ top:108px; right:58px; font-size:15px; }
-    #panDown{ top:108px; right:38px; font-size:15px; }
+    #panUp{ top:58px; right:56px; font-size:15px; }
+    #panLeft{ top:108px; right:104px; font-size:15px; }
+    #panDown{ top:108px; right:56px; font-size:15px; }
     #panRight{ top:108px; right:8px; font-size:15px; }
     button.tool{ padding:12px 15px; font-size:15px; gap:9px; min-height:46px; }
     button.tool svg{ width:26px; height:26px; }
@@ -940,7 +941,7 @@ addSep();
 addTool('hand', ICONS.hand, 'Hand');
 addTool('len', ICONS.len, 'Length');
 addTool('ang', ICONS.ang, 'Angle');
-addSep();
+/* no separator before Undo/Clear — when the toolbar wraps, a trailing sep dangles at the row end */
 const undoBtn = document.createElement('button');
 undoBtn.className = 'tool action'; undoBtn.innerHTML = ICONS.undo + '<span>Undo</span>';
 undoBtn.addEventListener('click', () => { resetClear(); undo(); });
@@ -985,29 +986,27 @@ function selectTool(key, prev){
 const cardEl = document.querySelector('.card');
 const headerEl = document.querySelector('header');
 function fit(){
-  for (let pass = 0; pass < 3; pass++){        // extra passes settle the compact-button toggle
-    const isFs = document.fullscreenElement === cardEl || document.body.classList.contains('fsMax');
-    if (isFs){
-      cardEl.style.maxWidth = '';                // maximised: the card fills the viewport, CSS governs
-    } else {
-      cardEl.style.maxWidth = Math.min(1040, window.innerWidth - 24) + 'px';   // generous: measure chrome here
-      let w = 1040;
-      for (let i = 0; i < 4; i++){             // correct with the REAL overflow until the width settles
-        const svgH = svg.getBoundingClientRect().height;
-        const chrome = document.documentElement.scrollHeight - svgH;
-        const need = Math.floor((window.innerHeight - chrome - 6) * (W/H));
-        const nw = Math.max(240, Math.min(1040, need));
-        if (nw === Math.round(parseFloat(cardEl.style.maxWidth))) break;
-        w = nw;
-        cardEl.style.maxWidth = w + 'px';
-      }
-    }
-    const was = document.body.classList.contains('compact');
-    document.body.classList.toggle('compact', controls.offsetHeight > 96);
-    if (document.body.classList.contains('compact') === was) break;
+  const isFs = document.fullscreenElement === cardEl || document.body.classList.contains('fsMax');
+  if (isFs){
+    cardEl.style.maxWidth = '';                  // maximised: the card fills the viewport, CSS governs
+    document.body.classList.remove('compact');
+    return;
   }
+  /* measure the chrome with the toolbar at FULL width — its UNWRAPPED height —
+     so the width decision never feeds back into a taller toolbar (the old
+     shrink loop could collapse the card to a phone-width sliver on iPad). */
+  const availW = Math.min(1400, window.innerWidth - 24);
+  cardEl.style.maxWidth = availW + 'px';
+  const chrome = headerEl.offsetHeight + hintEl.offsetHeight + controls.offsetHeight + 100;
+  const availH = Math.max(120, window.innerHeight - chrome - 12);
+  const byH = Math.floor(availH * (W/H));
+  const MINW = 560;                              // below this a page scroll beats a useless sliver
+  cardEl.style.maxWidth = Math.round(Math.max(MINW, Math.min(availW, byH))) + 'px';
+  document.body.classList.toggle('compact', controls.offsetHeight > 110);
 }
 window.addEventListener('resize', fit);
+window.addEventListener('orientationchange', fit);   // iPad rotation refits
+if (window.visualViewport) window.visualViewport.addEventListener('resize', fit);  // Safari chrome collapse/expand
 
 /* ================= zoom, pan & full screen ================= */
 document.getElementById('zoomIn').addEventListener('click', () => setZoom(ZOOM * 1.3));
