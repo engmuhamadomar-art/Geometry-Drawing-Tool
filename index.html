@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>Geometric Drawing Tool</title>
 <style>
   :root{ --ink:#334155; --teal:#0e7c70; --line:#cbd5e1; }
@@ -11,8 +11,13 @@
   body{
     font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
     background:#eef2f7; color:#1e293b; user-select:none; -webkit-user-select:none;
-    display:flex; flex-direction:column; align-items:center; min-height:100vh; padding:14px 10px 24px;
+    -webkit-touch-callout:none; -webkit-text-size-adjust:100%; touch-action:manipulation;
+    overscroll-behavior:none; display:flex; flex-direction:column; align-items:center; min-height:100vh;
+    padding:14px 10px 24px;
+    padding-left:max(10px, env(safe-area-inset-left)); padding-right:max(10px, env(safe-area-inset-right));
+    padding-top:max(14px, env(safe-area-inset-top)); padding-bottom:max(24px, env(safe-area-inset-bottom));
   }
+  button{ touch-action:manipulation; }
   header{ text-align:center; margin-bottom:10px; }
   header h1{ margin:0; font-size:24px; letter-spacing:.2px; }
   header p{ margin:4px 0 0; font-size:13px; color:#64748b; }
@@ -37,9 +42,9 @@
   #panRight{ top:88px; right:8px; font-size:13px; }
   #fsBtn{ bottom:8px; right:8px; }
   #ed{
-    position:absolute; width:68px; display:none; z-index:20;
+    position:absolute; width:92px; display:none; z-index:20;
     border:2px solid #0e7c70; border-radius:8px; padding:2px 6px;
-    font-size:14px; font-weight:700; color:#0b5f56; background:#fff; text-align:center;
+    font-size:16px; font-weight:700; color:#0b5f56; background:#fff; text-align:center;
   }
   .card:fullscreen, body.fsMax .card{ border-radius:0; max-width:none; width:100%; }
   body.fsMax .card{ position:fixed; inset:0; height:100vh; z-index:50; overflow:auto; }
@@ -73,6 +78,23 @@
   button.action{ background:#f8fafc; }
   button.action.danger.armed{ border-color:#dc2626; background:#fef2f2; color:#b91c1c; box-shadow:0 0 0 3px rgba(220,38,38,.15); }
   @media (max-width:700px){ button.tool{ padding:8px 9px; font-size:12px; } header h1{ font-size:20px; } }
+  /* ---- touch screens (iPad / tablets): finger-sized targets ---- */
+  @media (pointer: coarse){
+    .ovl{ width:44px; height:44px; border-radius:13px; font-size:22px; }
+    .ovl svg{ width:22px; height:22px; }
+    #zoomOut{ right:58px; }
+    #panUp{ top:58px; right:58px; font-size:15px; }
+    #panLeft{ top:108px; right:58px; font-size:15px; }
+    #panDown{ top:108px; right:38px; font-size:15px; }
+    #panRight{ top:108px; right:8px; font-size:15px; }
+    button.tool{ padding:12px 15px; font-size:15px; gap:9px; min-height:46px; }
+    button.tool svg{ width:26px; height:26px; }
+    #hint{ font-size:15px; min-height:56px; }
+    header h1{ font-size:26px; } header p{ font-size:15px; }
+    body.compact button.tool{ padding:9px 11px; font-size:13px; gap:7px; min-height:40px; }
+    body.compact button.tool svg{ width:21px; height:21px; }
+    body.compact #hint{ font-size:14px; }
+  }
 </style>
 </head>
 <body>
@@ -152,6 +174,10 @@ function toLocal(e){
            y: vb.y + (e.clientY - r.top) * vb.height / r.height };
 }
 let ZOOM = 1;
+function scrHit(px){                       // desired on-screen px radius -> viewBox units
+  const r = svg.getBoundingClientRect(), vb = svg.viewBox.baseVal;
+  return px * vb.width / Math.max(1, r.width);   // stays the same finger target at any zoom or card size
+}
 function setView(x0, y0, vw, vh){
   if (vw >= W) x0 = (W - vw) / 2; else x0 = clamp(x0, 0, W - vw);   // whole board centred when zoomed out
   if (vh >= H) y0 = (H - vh) / 2; else y0 = clamp(y0, 0, H - vh);
@@ -211,7 +237,7 @@ let rulerRotH, protRotH;                     // rotate handles, shown only while
   }
   rulerRotH = el('g', { id:'rulerRot' }, rulerG);
   const h = rulerRotH;
-  el('circle', { cx:RL.L/2+30, cy:0, r:19, fill:'#fff', stroke:'#64748b', 'stroke-width':3 }, h);
+  el('circle', { cx:RL.L/2+30, cy:0, r:26, fill:'#fff', stroke:'#64748b', 'stroke-width':4 }, h);
   el('path', { d:`M ${RL.L/2+30} -9 A 9 9 0 1 1 ${RL.L/2+21} 2.5`, fill:'none', stroke:'#0e7c70', 'stroke-width':3.5 }, h);
   el('path', { d:`M ${RL.L/2+19} 3.5 l 4.4 -5.8 l 6 3.8`, fill:'none', stroke:'#0e7c70', 'stroke-width':3.5, 'stroke-linecap':'round' }, h);
 })();
@@ -245,7 +271,7 @@ const protG = el('g', { id:'protG' }, gInstr);
   el('path', { d:'M -16 0 H 16 M 0 -16 V 16', stroke:'#334155', 'stroke-width':1.8, fill:'none' }, protG);
   protRotH = el('g', { id:'protRot' }, protG);
   const h = protRotH;
-  el('circle', { cx:0, cy:-(PT_R+30), r:19, fill:'#fff', stroke:'#64748b', 'stroke-width':3 }, h);
+  el('circle', { cx:0, cy:-(PT_R+30), r:26, fill:'#fff', stroke:'#64748b', 'stroke-width':4 }, h);
   el('path', { d:`M -9 ${-(PT_R+30)} A 9 9 0 1 1 2.5 ${-(PT_R+21)}`, fill:'none', stroke:'#0e7c70', 'stroke-width':3.5 }, h);
   el('path', { d:`M 3 ${-(PT_R+20)} l -5.8 -4.4 l 3.8 -6`, fill:'none', stroke:'#0e7c70', 'stroke-width':3.5, 'stroke-linecap':'round' }, h);
 })();
@@ -254,18 +280,18 @@ const protG = el('g', { id:'protG' }, gInstr);
 const compG = el('g', { id:'compG' }, gInstr);
 const cLegBrown = el('line', { stroke:'#b45309', 'stroke-width':9, 'stroke-linecap':'round' }, compG);  // anchor leg
 const cLegGray  = el('line', { stroke:'#475569', 'stroke-width':9, 'stroke-linecap':'round' }, compG);  // drawing (pencil) leg
-const cHinge   = el('circle', { r:11, fill:'#64748b', stroke:'#334155', 'stroke-width':2.5 }, compG);
+const cHinge   = el('circle', { r:15, fill:'#64748b', stroke:'#334155', 'stroke-width':2.5 }, compG);
 const cPenTip  = el('path', { fill:'#475569' }, compG);                       // pencil point on the grey leg
-const cAnchorH  = el('circle', { r:13, fill:'none', stroke:'#b45309', 'stroke-width':3.5 }, compG);
-const cAnchorDot= el('circle', { r:3.5, fill:'#b45309' }, compG);
-const cTraceH   = el('circle', { r:16, fill:'none', stroke:'#475569', 'stroke-width':4 }, compG);
-const cTraceDot = el('circle', { r:3.8, fill:'#475569' }, compG);
-const cRadLbl  = el('text', { 'font-size':22, fill:'#475569', 'font-weight':700, 'text-anchor':'middle',
+const cAnchorH  = el('circle', { r:22, fill:'none', stroke:'#b45309', 'stroke-width':4.5 }, compG);
+const cAnchorDot= el('circle', { r:5, fill:'#b45309' }, compG);
+const cTraceH   = el('circle', { r:26, fill:'none', stroke:'#475569', 'stroke-width':5 }, compG);
+const cTraceDot = el('circle', { r:5.5, fill:'#475569' }, compG);
+const cRadLbl  = el('text', { 'font-size':28, fill:'#475569', 'font-weight':700, 'text-anchor':'middle',
                               style:'paint-order:stroke; stroke:#ffffff; stroke-width:5px;' }, compG);
 
 /* ================= live preview ================= */
 const livePath = el('path', { fill:'none', 'stroke-linecap':'round', 'stroke-linejoin':'round', opacity:0.85 }, gLive);
-const dwellDot = el('circle', { id:'dwellDot', r:16, fill:'none', stroke:'#0e7c70', 'stroke-width':4,
+const dwellDot = el('circle', { id:'dwellDot', r:22, fill:'none', stroke:'#0e7c70', 'stroke-width':5,
                                 style:'display:none' }, gLive);   // hold-to-straighten timing pulse
 function pulseDwell(p){
   dwellDot.style.display = '';
@@ -287,7 +313,7 @@ function instrumentHit(o, isRuler, p){          // grab point on the ruler/protr
   const a = o.a*D2R;
   const hx = isRuler ? RL.L/2+30 : 0, hy = isRuler ? 0 : -(PT_R+30);
   const hw = loc2w(o.cx, o.cy, a, hx, hy);
-  if (hyp(p.x-hw.x, p.y-hw.y) < 18) return { mode:'rot', M:{ o } };
+  if (hyp(p.x-hw.x, p.y-hw.y) < scrHit(24)) return { mode:'rot', M:{ o } };
   const l = w2loc(o.cx, o.cy, a, p.x, p.y);
   const inside = isRuler
     ? (Math.abs(l.lx) <= RL.L/2 && Math.abs(l.ly) <= RL.HH+6)
@@ -325,7 +351,7 @@ function render(){
   cTraceH.setAttribute('cx',c.tx); cTraceH.setAttribute('cy',c.ty);
   cTraceDot.setAttribute('cx',c.tx); cTraceDot.setAttribute('cy',c.ty);
   const ou = r>1e-6 ? [dx/r, dy/r] : [1,0];
-  cRadLbl.setAttribute('x', c.tx+ou[0]*78); cRadLbl.setAttribute('y', c.ty+ou[1]*78+8);
+  cRadLbl.setAttribute('x', c.tx+ou[0]*100); cRadLbl.setAttribute('y', c.ty+ou[1]*100+9);
   cRadLbl.textContent = `r = ${(r/CM).toFixed(2)} cm`;
 
   document.querySelectorAll('button[data-tool]').forEach(b => {
@@ -454,11 +480,11 @@ function lenTap(p){
       if (!bestArc || d < bestArc.d) bestArc = { rec, d };
     }
   });
-  if (bestArc && (!best || bestArc.d < best.d) && bestArc.d < 16){
+  if (bestArc && (!best || bestArc.d < best.d) && bestArc.d < scrHit(16)){
     warn('Arcs have a radius, not a length — drag the compass tip to read it.');
     return;
   }
-  if (!best || best.d > 14){ warn('Tap closer to a line to label its length.'); return; }
+  if (!best || best.d > scrHit(16)){ warn('Tap closer to a line to label its length.'); return; }
   const existing = S.items.find(r => r.kind === 'lenLbl' && r.strokeId === best.rec);
   if (existing){ removeRec(existing); setHint('Length label removed — tap the same line again to put it back.'); return; }
   const [a, b] = best.seg, L = hyp(b[0]-a[0], b[1]-a[1]) / CM;
@@ -548,13 +574,13 @@ function angTap(p){
 /* ================= editing the numbers in place ================= */
 function labelHit(p){
   for (const rec of S.items){
-    if (rec.kind === 'lenLbl' && hyp(p.x-rec.pts[0][0], p.y-rec.pts[0][1]) < 28)
+    if (rec.kind === 'lenLbl' && hyp(p.x-rec.pts[0][0], p.y-rec.pts[0][1]) < scrHit(24))
       return { kind:'len', rec };
-    if (rec.kind === 'angMark' && rec.lp && hyp(p.x-rec.lp[0], p.y-rec.lp[1]) < 28)
+    if (rec.kind === 'angMark' && rec.lp && hyp(p.x-rec.lp[0], p.y-rec.lp[1]) < scrHit(24))
       return { kind:'ang', rec };
   }
   if (S.tool === 'compass' && S.vis.compass){
-    if (hyp(p.x - +cRadLbl.getAttribute('x'), p.y - +cRadLbl.getAttribute('y')) < 30)
+    if (hyp(p.x - +cRadLbl.getAttribute('x'), p.y - +cRadLbl.getAttribute('y')) < scrHit(18))
       return { kind:'radius' };
   }
   return null;
@@ -661,7 +687,7 @@ function down(p, e){
     const now = performance.now();
     const key = hit.kind + (hit.rec ? S.items.indexOf(hit.rec) : 'r');
     if (lastLabelTap && now - lastLabelTap.t < 400 && lastLabelTap.key === key &&
-        hyp(p.x-lastLabelTap.p[0], p.y-lastLabelTap.p[1]) < 24){
+        hyp(p.x-lastLabelTap.p[0], p.y-lastLabelTap.p[1]) < scrHit(24)){
       lastLabelTap = null;
       openEditor(hit);
     } else {
@@ -684,10 +710,10 @@ function down(p, e){
   if (t === 'compass'){
     if (!S.vis.compass){ warn('The compass is hidden — tap the Compass button to show it first.'); return; }
     const c = S.comp;
-    if (hyp(p.x-c.px, p.y-c.py) < 22){ mode = 'dragC'; M = { dx:p.x-c.px, dy:p.y-c.py }; return; }   // brown foot relocates the compass
-    if (hyp(p.x-c.tx, p.y-c.ty) < 18){ mode = 'tipC'; M = { tx0:c.tx, ty0:c.ty }; return; }          // grey foot opens/closes the radius
+    if (hyp(p.x-c.px, p.y-c.py) < scrHit(24)){ mode = 'dragC'; M = { dx:p.x-c.px, dy:p.y-c.py }; return; }   // brown foot relocates the compass
+    if (hyp(p.x-c.tx, p.y-c.ty) < scrHit(20)){ mode = 'tipC'; M = { tx0:c.tx, ty0:c.ty }; return; }          // grey foot opens/closes the radius
     const hp = hingePos(c);
-    if (hyp(p.x-hp.x, p.y-hp.y) < 32){               // the compass draws ONLY when held from its vertex
+    if (hyp(p.x-hp.x, p.y-hp.y) < scrHit(34)){               // the compass draws ONLY when held from its vertex
       const r0 = hyp(c.tx-c.px, c.ty-c.py);
       if (r0 < 16){ warn('Open the compass a little first — pull the grey foot away from the brown one.'); return; }
       mode = 'sweep';
@@ -712,12 +738,12 @@ function down(p, e){
     }
     if (S.vis.compass){
       const c = S.comp;
-      if (hyp(p.x-c.px, p.y-c.py) < 22){ mode = 'dragC'; M = { dx:p.x-c.px, dy:p.y-c.py }; svg.style.cursor = 'grabbing'; return; }
-      if (hyp(p.x-c.tx, p.y-c.ty) < 18){ mode = 'tipC'; M = { tx0:c.tx, ty0:c.ty }; svg.style.cursor = 'grabbing'; return; }
+      if (hyp(p.x-c.px, p.y-c.py) < scrHit(24)){ mode = 'dragC'; M = { dx:p.x-c.px, dy:p.y-c.py }; svg.style.cursor = 'grabbing'; return; }
+      if (hyp(p.x-c.tx, p.y-c.ty) < scrHit(20)){ mode = 'tipC'; M = { tx0:c.tx, ty0:c.ty }; svg.style.cursor = 'grabbing'; return; }
       const hp = hingePos(c);
-      if (hyp(p.x-hp.x, p.y-hp.y) < 32 ||
-          distSeg(p, [hp.x, hp.y], [c.px, c.py]) < 12 ||
-          distSeg(p, [hp.x, hp.y], [c.tx, c.ty]) < 12){
+      if (hyp(p.x-hp.x, p.y-hp.y) < scrHit(34) ||
+          distSeg(p, [hp.x, hp.y], [c.px, c.py]) < scrHit(14) ||
+          distSeg(p, [hp.x, hp.y], [c.tx, c.ty]) < scrHit(14)){
         mode = 'dragC'; M = { dx:p.x-c.px, dy:p.y-c.py };   // lift the whole compass and carry it
         svg.style.cursor = 'grabbing';
         return;
@@ -735,13 +761,13 @@ function down(p, e){
 
   /* pencil / pens */
   const pr = S.prot, pa = pr.a*D2R;
-  if (S.vis.protractor && hyp(p.x-pr.cx, p.y-pr.cy) <= 20){
+  if (S.vis.protractor && hyp(p.x-pr.cx, p.y-pr.cy) <= scrHit(26)){
     mode = 'ray'; M = { pts: [[pr.cx, pr.cy]] };
     return;
   }
   const ru = S.ruler, ra = ru.a*D2R;
   const lr = w2loc(ru.cx, ru.cy, ra, p.x, p.y);
-  if (S.vis.ruler && Math.abs(lr.lx) <= RL.L/2+14 && Math.abs(lr.ly) <= RL.HH+22){
+  if (S.vis.ruler && Math.abs(lr.lx) <= RL.L/2+14 && Math.abs(lr.ly) <= RL.HH+scrHit(20)){
     const sy = (lr.ly >= 0 ? 1 : -1) * RL.HH;    // any press on/near the ruler snaps to its nearest edge
     const w0 = loc2w(ru.cx, ru.cy, ra, clamp(lr.lx, -(RL.L/2-2), RL.L/2-2), sy);
     mode = 'ruled'; M = { frame:ru, a:ra, sy, half:RL.L/2-2, pts: [[w0.x, w0.y]] };
@@ -872,6 +898,9 @@ function up(p, e){
 
 svg.addEventListener('pointerdown', e => { e.preventDefault(); down(toLocal(e), e); });
 svg.addEventListener('contextmenu', e => e.preventDefault());   // long-press must not open a menu
+document.addEventListener('dblclick', e => e.preventDefault());  // double-tap must not zoom (iOS)
+['gesturestart', 'gesturechange', 'gestureend'].forEach(t =>     // pinch must not zoom the PAGE (Safari)
+  document.addEventListener(t, e => e.preventDefault()));
 window.addEventListener('pointermove', e => { if (mode) move(toLocal(e), e); });
 window.addEventListener('pointerup',   e => { if (mode) up(toLocal(e), e); });
 window.addEventListener('pointercancel', () => { if (mode) up(null); });
